@@ -96,20 +96,48 @@ test("admin sets a salary, closes the month, and the employee gets a final paysl
   await salary.getByRole("button", { name: "Save salary" }).click();
   await expect(page.getByText(/^Salary saved for/)).toBeVisible();
 
+  const extra = page.getByRole("region", { name: "One-off payments and deductions" });
+  await extra.getByLabel("Person").selectOption({ label: `${newbie.first} ${newbie.last} (${newbie.code})` });
+  await extra.getByLabel("Name on the payslip").fill("Welcome bonus");
+  await extra.getByLabel("Amount (₹)").fill("5000");
+  await extra.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(extra.getByText("+₹5,000")).toBeVisible();
+  await expectNoA11yViolations(page);
+
+  await page.goto("/dashboard/admin/employees");
+  await page.getByRole("button", { name: `Edit ${newbie.first} ${newbie.last}` }).click();
+  const profile = page.getByRole("dialog", { name: "Edit profile" });
+  await profile.getByLabel("PAN").fill("ABCPD1234E");
+  await profile.getByLabel("Bank account number").fill("001234567890");
+  await profile.getByLabel("IFSC").fill("HDFC0001234");
+  await profile.getByRole("button", { name: "Save details" }).click();
+  await expect(profile.getByText("Saved: ••••7890")).toBeVisible();
+  await expectNoA11yViolations(page);
+  await profile.getByLabel("Works in").selectOption({ label: "Karnataka" });
+  await profile.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Profile updated")).toBeVisible();
+
+  await page.goto("/dashboard/admin/payroll");
   await page.getByRole("button", { name: "Close month" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Close month" }).click();
   await expect(page.getByText(/cannot alter these payslips/)).toBeVisible();
+  const payments = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Bank payments" }).click();
+  expect((await payments).suggestedFilename()).toMatch(/^bank-payments-.*\.csv$/);
+  await expect(page.getByText("Not in the bank payments:")).toBeVisible();
   await expectNoA11yViolations(page);
 
   await page.evaluate(() => localStorage.clear());
   await signIn(page, { email: newbie.email, password: "Brand#NewPass9" });
   await page.goto("/dashboard/employee/payroll");
   await expect(page.getByText(/^Final\. HR closed this month/)).toBeVisible();
+  await expect(page.getByText("Welcome bonus")).toBeVisible();
   const file = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download PDF" }).click();
   expect((await file).suggestedFilename()).toMatch(/^Payslip_E2E-.*\.pdf$/);
 
   await page.goto("/dashboard/employee/profile");
+  await expect(page.getByText("••••234E")).toBeVisible();
   await expect(page.getByText(/set the monthly wage to ₹60,000/)).toBeVisible();
 
   await page.evaluate(() => localStorage.clear());
@@ -148,6 +176,9 @@ test("signed-in pages pass axe", async ({ page }) => {
     await expect(page.locator("main h1").first()).toBeVisible();
     await expect(page.getByText(/Loading|Calculating/)).toHaveCount(0, { timeout: 20_000 });
     await expectNoA11yViolations(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} is wider than a phone`).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 720 });
   }
   await page.evaluate(() => localStorage.clear());
   await signIn(page, EMPLOYEE);

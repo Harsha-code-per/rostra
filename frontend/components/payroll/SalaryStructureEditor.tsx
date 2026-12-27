@@ -14,18 +14,18 @@ export interface SalaryTarget {
   employeeId: string;
   name: string;
   wage: number;
-  tds: number;
+  tds: number | null;
 }
 
 /** Mounted only while open. */
 export function SalaryStructureEditor({ target, onClose, onSaved }: { target: SalaryTarget; onClose: () => void; onSaved: () => void }) {
   const [wage, setWage] = useState(String(target.wage || ""));
-  const [tds, setTds] = useState(String(target.tds || 0));
+  const [tds, setTds] = useState(String(target.tds ?? ""));
   const [from, setFrom] = useState(thisMonth());
   const [pay, setPay] = useState<PayBreakdown | null>(null);
   const [busy, setBusy] = useState(false);
   const amount = Number(wage) || 0;
-  const tax = Number(tds) || 0;
+  const tax = tds.trim() === "" ? null : Number(tds) || 0; // empty: Rostra works it out
 
   // The API works out the preview, so it always agrees with the payslip.
   useEffect(() => {
@@ -68,14 +68,14 @@ export function SalaryStructureEditor({ target, onClose, onSaved }: { target: Sa
           </div>
           <div>
             <label htmlFor="tds" className={label}>Income tax a month (₹)</label>
-            <input id="tds" type="number" min={0} max={100000000} step="any" value={tds} onChange={(e) => setTds(e.target.value)} aria-describedby="tds-hint" className={`${inputClass} font-mono`} />
+            <input id="tds" type="number" min={0} max={100000000} step="any" placeholder="Automatic" value={tds} onChange={(e) => setTds(e.target.value)} aria-describedby="tds-hint" className={`${inputClass} font-mono`} />
           </div>
           <div>
             <label htmlFor="from" className={label}>Starts from</label>
             <input id="from" type="month" required max={thisMonth()} value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
           </div>
         </div>
-        <p id="tds-hint" className="text-sm text-slate-600">Rostra does not work out income tax yet. Enter the monthly TDS figure from your accountant.</p>
+        <p id="tds-hint" className="text-sm text-slate-600">Leave income tax empty and Rostra works it out for the new tax regime. Enter your own amount if this person chose the old regime or earned money elsewhere since April.</p>
         {pay && amount > 0 && (
           <div className="flex flex-col gap-4" aria-live="polite">
             <p className="p-4 rounded-2xl bg-cyan-50 border border-cyan-200 text-sm text-cyan-950">

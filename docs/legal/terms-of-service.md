@@ -16,7 +16,7 @@ You name at least one admin. You decide who gets an account and with which role,
 
 ## 3. Payroll is your decision
 
-Rostra works out pay from the data and settings you enter and the rules described in the product. You check the result before you close a month and pay people. You remain responsible for registrations, deductions, payments and filings. Rostra does not calculate income tax: you enter the amount to deduct. It says so where it does not cover a state's professional tax.
+Rostra works out pay from the data and settings you enter and the rules described in the product. You check the result before you close a month and pay people. You remain responsible for registrations, deductions, payments and filings. Rostra estimates monthly income tax for the new tax regime only; you can replace it with your own amount, and you have to for anyone on the old regime. It says so where it does not cover a state's professional tax.
 
 If Rostra makes a calculation mistake, tell us and we correct the software without charge.
 

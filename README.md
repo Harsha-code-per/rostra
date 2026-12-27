@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-153%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-162%20passing-3b3bf2" />
   <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-50%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
@@ -82,7 +82,8 @@ flowchart LR
 - **Passwords.** Hashed with bcrypt off the event loop. Reset links use hashed, single-use, expiring tokens. A one-time password opens nothing but the change-password form and expires after 7 days.
 - **Change log.** Changes to people, pay, leave, attendance and settings are saved in the same transaction as the change itself. Opening private details is logged once a day per viewer. There is no API to edit or delete an entry.
 - **Closed months.** Closing payroll stores the payslips. Attendance, leave and pay for that month are then refused until an admin reopens it.
-- **Two-step sign-in.** Any account can add an authenticator app (TOTP), with eight one-use recovery codes. Each code works once; the key is stored encrypted. HR resets it for an employee who lost their phone, an admin for HR, platform staff for an admin, and each reset is in the change log.
+- **Bank and tax details.** PAN, UAN and bank account are stored encrypted and shown masked. Only HR can change them, and the person is always told.
+- **Two-step sign-in.** Any account can add an authenticator app (TOTP) with eight one-use recovery codes, and a company can require it from everyone. Each code works once; the key is stored encrypted. HR resets it for an employee who lost their phone, an admin for HR, platform staff for an admin, and each reset is in the change log.
 - **Abuse protection.** Sign-in, forgot-password, reset and the public inquiry form are rate limited by address. Ten wrong passwords or codes lock one account's sign-in for 15 minutes, from any address, and an unknown email behaves the same way.
 - **Safe production defaults.** In production the API refuses to start with a weak `JWT_SECRET_KEY` or a wildcard CORS origin, seeds no demo data, and serves no API docs.
 - **Validated input.** Emails, enums, wage ranges, password length and leave length are validated server-side. The client never decides leave duration.
@@ -95,7 +96,7 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 153 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
+| Backend | 162 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
 | End-to-end | 50 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
@@ -164,10 +165,10 @@ All routes live under `/api/v1`. Every route except sign-in, password reset and 
 | Area | Routes |
 |---|---|
 | Auth | `POST /auth/login`, `/auth/change-password`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/register`, `GET /auth/me` |
-| Employees | `GET /employees`, `POST /employees/import`, `GET/PUT /employees/{id}`, `GET /employees/me` |
+| Employees | `GET /employees`, `POST /employees/import`, `GET/PUT /employees/{id}`, `GET /employees/me`, `GET/PUT /employees/{id}/pay-details` |
 | Attendance | `POST /attendance/check-in`, `/attendance/check-out`, `GET /attendance/me`, `GET /attendance?date=`, `PUT /attendance/override` |
 | Leave | `POST /leaves`, `GET /leaves`, `GET /leaves/me`, `GET/POST /leaves/balances/{employee}`, `PATCH /leaves/{id}/approve`, `/reject`, `/cancel` |
-| Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary`, `GET /payroll/register?year=&month=`, `POST /payroll/runs`, `DELETE /payroll/runs/{year}/{month}` |
+| Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary`, `GET /payroll/register?year=&month=`, `POST /payroll/runs`, `DELETE /payroll/runs/{year}/{month}`, `GET /payroll/runs/{year}/{month}/bank-file`, `GET/POST /payroll/one-offs`, `DELETE /payroll/one-offs/{id}` |
 | Company | `GET/PUT /company/settings`, `GET /company/export`, `GET/POST /company/holidays`, `DELETE /company/holidays/{day}`, `GET /activity`, `GET /activity/me` |
 | Analytics | `GET /analytics/dashboard` |
 | Platform | `GET/POST /super-admin/companies`, `PATCH /super-admin/companies/{id}`, `PATCH .../{id}/status`, `DELETE /super-admin/companies/{id}`, `DELETE .../{id}/admin-two-step`, `GET /super-admin/activity`, `GET /super-admin/inquiries` |
@@ -183,8 +184,10 @@ The rules live in [`statutory.py`](backend/app/core/statutory.py) (rates, ceilin
 | Earnings | Basic 50% of the wage, HRA 50% of basic, bonus and LTA 8.33% of basic each, standard allowance up to ₹4,167, the rest as fixed allowance. They always add up to the wage |
 | Provident fund | 12% of pay without HRA, up to ₹25,000 (₹15,000 before 17 September 2026). The company pays the same plus 1% for insurance and admin |
 | ESI | 0.75% and 3.25% of pay without HRA, for people at or below ₹21,000, kept until the April to September or October to March period ends |
-| Professional tax | By the company's state: AP, AS, GJ, KA, KL, MH, MP, TN, TS and WB. Other states that charge it are flagged and nothing is deducted |
-| Income tax | A monthly figure HR enters. Rostra does not work it out yet |
+| Professional tax | By the state a person works in, normally the company's: AP, AS, GJ, KA, KL, MH, MP, TN, TS and WB. Other states that charge it are flagged and nothing is deducted |
+| Income tax | New regime, rates of 2026-27: 0 to 30% in slabs, ₹75,000 standard deduction, no tax up to ₹12 lakh, marginal relief, surcharge and 4% cess. The tax for April to March is spread over the months without an issued payslip. HR can set its own amount, for the old regime or income from an earlier employer |
+| One-off amounts | A payment counts for income tax and professional tax, not for provident fund or ESI. A deduction comes off after tax |
+| Half-day leave | Each half counts on its own: half a day of leave, and half a day worked or unpaid |
 
 ## Deployment
 
@@ -197,14 +200,14 @@ Status of the product, not a promise of dates.
 **Shipped**
 - Multi-tenant workspaces, four roles, platform console
 - Attendance, leave, payroll with Indian statutory components, payslip PDFs, CSV export
+- Spreadsheet import, full data export, half days and carry-over, income tax, one-off amounts, bank payment file
 - Security hardening, rate limiting, forgot and reset password
 - Accessible, responsive web app with end-to-end and accessibility tests in CI
 
 **Next**
 - Billing and plans (the data model already carries a plan and an employee limit)
 - Authenticated sending domain (SPF and DKIM), so mail stops landing in spam
-- Income tax (TDS) calculation and Form 16; professional tax for the remaining states
-- One-off bonuses and deductions, half-day leave, leave carried into the next year
+- Form 16, the old tax regime, and professional tax for the remaining states
 - Shift schedules and approval chains
 - Move the web app to a host that permits commercial use on its free tier, and a custom domain
 

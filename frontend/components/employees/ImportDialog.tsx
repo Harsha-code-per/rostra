@@ -9,8 +9,8 @@ import { downloadCsv } from "@/lib/utils";
 import { Dialog } from "@/components/shared/Dialog";
 import { inputClass } from "@/components/shared/AuthShell";
 
-const HEADINGS = ["First name", "Last name", "Work email", "Employee ID", "Phone", "Department", "Job title", "Joining date", "Monthly wage"];
-const EXAMPLE = ["Priya", "Nair", "priya@yourcompany.com", "", "", "Sales", "Account manager", "2026-04-01", 45000];
+const HEADINGS = ["First name", "Last name", "Work email", "Employee ID", "Phone", "Department", "Job title", "Joining date", "Monthly wage", "Work state", "PAN", "UAN", "Bank account", "IFSC"];
+const EXAMPLE = ["Priya", "Nair", "priya@yourcompany.com", "", "", "Sales", "Account manager", "2026-04-01", 45000, "", "", "", "", ""];
 const MAX_BYTES = 1_000_000;
 const quiet = "inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm focus-visible:outline-2 focus-visible:outline-cyan-600";
 const strong = "px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600";
@@ -81,7 +81,7 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
         <p>
           Save your sheet as CSV with one person per line.{" "}
           <button type="button" onClick={() => downloadCsv("rostra-people.csv", [HEADINGS, EXAMPLE])} className="font-semibold text-cyan-800 underline focus-visible:outline-2 focus-visible:outline-cyan-600">Download the template</button>
-          . Dates are day first, like 01/04/2026. Employee ID, phone and wage can stay empty.
+          . Dates are day first, like 01/04/2026. Employee ID, phone, wage, work state, bank and tax details can stay empty. Format the bank account column as text, or your spreadsheet shortens the number.
         </p>
         <div>
           <label htmlFor="im-file" className="block font-semibold mb-1.5">CSV file</label>

@@ -143,3 +143,8 @@
 html [data-sonner-toaster][data-sonner-theme="light"] {
   --success-text: #166534;
 }
+
+/* Hidden labels are positioned absolutely; without this they widen the page instead of the scrolling table. */
+.overflow-x-auto {
+  position: relative;
+}

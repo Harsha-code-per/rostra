@@ -20,6 +20,9 @@ import type {
   MyConnections,
   NotificationItem,
   PayBreakdown,
+  BankFile,
+  OneOff,
+  PayDetails,
   PayrollRegister,
   Payslip,
   PreparedChange,
@@ -63,6 +66,8 @@ function errorMessage(body: Json, fallback: string): string {
   const detail = body?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail[0]?.msg) {
+    const own = String(detail[0].msg).split("Value error, ")[1]; // a sentence the API wrote itself
+    if (own) return own;
     const field = Array.isArray(detail[0].loc) ? detail[0].loc[detail[0].loc.length - 1] : "";
     return field ? `${field}: ${detail[0].msg}` : detail[0].msg;
   }
@@ -150,7 +155,8 @@ function mapEmployee(e: Json): Employee {
     address: e.address ?? "",
     emergencyContact: e.emergency_contact ?? { name: "", relationship: "", phone: "" },
     wage: e.wage ?? 0,
-    tds: e.tds ?? 0,
+    tds: e.tds ?? null,
+    workState: e.work_state ?? null,
     lastWorkingDay: e.last_working_day ?? null,
     pfMember: e.pf_member ?? true,
     ptExempt: e.pt_exempt ?? false,
@@ -391,6 +397,7 @@ export class RostraApi {
     if (u.lastWorkingDay !== undefined) body.last_working_day = u.lastWorkingDay;
     if (u.pfMember !== undefined) body.pf_member = u.pfMember;
     if (u.ptExempt !== undefined) body.pt_exempt = u.ptExempt;
+    if (u.workState !== undefined) body.work_state = u.workState;
     return mapEmployee(await request(`/employees/${idOrCode}`, { method: "PUT", body }));
   }
 
@@ -531,6 +538,33 @@ export class RostraApi {
     return camel(await request(`/payroll/register?year=${year}&month=${month}`));
   }
 
+  static async getBankFile(year: number, month: number): Promise<BankFile> {
+    return camel(await request(`/payroll/runs/${year}/${month}/bank-file`));
+  }
+
+  static async getOneOffs(period: string): Promise<OneOff[]> {
+    const [year, month] = period.split("-").map(Number);
+    return camel(await request(`/payroll/one-offs?year=${year}&month=${month}`));
+  }
+
+  static async addOneOff(period: string, employeeId: string, label: string, amount: number): Promise<OneOff[]> {
+    const [year, month] = period.split("-").map(Number);
+    return camel(await request("/payroll/one-offs", { method: "POST", body: { year, month, employee_id: employeeId, label, amount } }));
+  }
+
+  static async removeOneOff(id: string): Promise<void> {
+    await request(`/payroll/one-offs/${id}`, { method: "DELETE" });
+  }
+
+  static async getPayDetails(employeeId: string): Promise<PayDetails> {
+    return camel(await request(`/employees/${encodeURIComponent(employeeId)}/pay-details`));
+  }
+
+  /** Only the fields that are sent change. */
+  static async updatePayDetails(employeeId: string, details: Partial<PayDetails>): Promise<PayDetails> {
+    return camel(await request(`/employees/${encodeURIComponent(employeeId)}/pay-details`, { method: "PUT", body: snake(details) }));
+  }
+
   static async closePayroll(year: number, month: number): Promise<PayrollRegister> {
     return camel(await request("/payroll/runs", { method: "POST", body: { year, month } }));
   }
@@ -540,11 +574,11 @@ export class RostraApi {
   }
 
   /** What a full month would look like at this wage. Saves nothing. */
-  static async previewSalary(employeeId: string, wage: number, tds: number): Promise<PayBreakdown> {
+  static async previewSalary(employeeId: string, wage: number, tds: number | null): Promise<PayBreakdown> {
     return camel(await request(`/payroll/${encodeURIComponent(employeeId)}/calculate`, { method: "POST", body: { wage, tds } }));
   }
 
-  static async updateSalary(employeeId: string, wage: number, tds: number, fromMonth: string): Promise<void> {
+  static async updateSalary(employeeId: string, wage: number, tds: number | null, fromMonth: string): Promise<void> {
     await request(`/payroll/${encodeURIComponent(employeeId)}/salary`, { method: "PUT", body: { wage, tds, effective_from: `${fromMonth}-01` } });
   }
 

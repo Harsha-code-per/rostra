@@ -20,6 +20,14 @@ class EmployeeUpdate(BaseModel):
     last_working_day: Optional[date] = None
     pf_member: Optional[bool] = None
     pt_exempt: Optional[bool] = None
+    work_state: Optional[str] = Field(default=None, max_length=2)  # empty: the company's state
+
+
+class MaskedPayDetails(BaseModel):
+    pan: Optional[str] = None
+    uan: Optional[str] = None
+    bank_account: Optional[str] = None
+    bank_ifsc: Optional[str] = None
 
 
 class ImportRequest(BaseModel):
@@ -63,9 +71,10 @@ class EmployeeOut(BaseModel):
     address: Optional[str] = None
     emergency_contact: Optional[Dict[str, Any]] = None
     wage: Optional[float] = 0.0
-    tds: Optional[float] = 0.0
+    tds: Optional[float] = None  # empty: Rostra works it out
     last_working_day: Optional[date] = None
     pf_member: Optional[bool] = None
     pt_exempt: Optional[bool] = None
+    work_state: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

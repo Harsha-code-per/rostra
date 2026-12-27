@@ -70,7 +70,34 @@ class PayrollMonth(BaseModel):
     month: int = Field(ge=1, le=12)
 
 
+class OneOffIn(PayrollMonth):
+    employee_id: str = Field(max_length=50)
+    label: str = Field(min_length=2, max_length=100)
+    amount: float = Field(ge=-100_000_000, le=100_000_000)  # below zero is taken off the pay
+
+
+class OneOffOut(BaseModel):
+    id: str
+    employee_id: str
+    employee_name: str
+    label: str
+    amount: float
+
+
+class BankPayment(BaseModel):
+    employee_id: str
+    name: str
+    bank_account: str
+    bank_ifsc: str
+    amount: float
+
+
+class BankFileOut(BaseModel):
+    payments: List[BankPayment]
+    missing: List[str]  # people who are owed money but have no account saved
+
+
 class WageUpdateRequest(BaseModel):
     wage: float = Field(gt=0, le=100_000_000)
-    tds: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    tds: Optional[float] = Field(default=None, ge=0, le=100_000_000)  # empty: Rostra works it out
     effective_from: Optional[date] = None

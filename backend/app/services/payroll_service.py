@@ -1,7 +1,7 @@
 from calendar import monthrange
 from datetime import date
-from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Dict, List, NamedTuple, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -13,27 +13,33 @@ from app.core.statutory import (
     ESI_EMPLOYEE_RATE,
     ESI_EMPLOYER_RATE,
     ESI_WAGE_LIMIT,
+    INCOME_TAX_CHECKED_UNTIL,
+    INCOME_TAX_FROM,
     PF_ADMIN_AND_EDLI_RATE,
+    STANDARD_DEDUCTION,
     STATES,
     esi_contribution,
     half_year_start,
+    income_tax,
     is_half_yearly,
     knows_professional_tax,
     money,
     pf_ceiling,
     pf_contribution,
     professional_tax,
+    tax_year_start,
 )
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.company import Company
 from app.models.employee import Employee, EmployeeStatus
 from app.models.leave import LeaveRequest, LeaveStatus, LeaveType
 from app.models.notification import Notification
-from app.models.payroll import PayrollRun, Payslip, SalaryRevision, SalaryStructure
+from app.models.payroll import OneOffPayment, PayrollRun, Payslip, SalaryRevision, SalaryStructure
 from app.models.profile import Profile
 from app.schemas.payroll import PayslipOut
 from app.services.audit_service import actor_name, record
 from app.services.calendar_service import WorkCalendar, assert_months_open, load_calendar
+from app.services.pay_details import read_details
 
 ZERO = Decimal(0)
 TAX_FREE_ANNUAL_WAGE = Decimal(1_275_000)  # new regime: rebate limit 12,00,000 + standard deduction 75,000
@@ -87,6 +93,14 @@ def statutory_wages(gross: Decimal, hra: Decimal) -> Decimal:
     return gross - hra
 
 
+class TaxYear(NamedTuple):
+    """What the rest of a tax year (April to March) adds to one month's income tax."""
+
+    other_income: Decimal  # paid or expected in its other months
+    deducted: Decimal  # on payslips already issued
+    months: int  # this month and every other one without an issued payslip
+
+
 def calculate_pay(
     wage,
     year: int,
@@ -94,7 +108,9 @@ def calculate_pay(
     *,
     state: Optional[str] = None,
     paid_days: Optional[Decimal] = None,
-    tds=ZERO,
+    tds: Optional[Decimal] = None,
+    tax_year: Optional[TaxYear] = None,
+    one_offs: tuple = (),
     pf: bool = True,
     pf_capped: bool = True,
     esi: bool = False,
@@ -102,7 +118,9 @@ def calculate_pay(
     half_year_income: Optional[Decimal] = None,
     last_month: bool = False,
 ) -> Dict[str, Any]:
-    """One month's pay with the reason for every line. `paid_days` defaults to the whole month."""
+    """One month's pay with the reason for every line. `paid_days` defaults to the whole month.
+
+    Income tax is worked out unless `tds` is given; without `tax_year` every other month is taken to be like this one."""
     month_days = monthrange(year, month)[1]
     paid = Decimal(month_days) if paid_days is None else Decimal(paid_days)
     share = paid / month_days
@@ -120,6 +138,11 @@ def calculate_pay(
     ]
     gross = sum(earned.values(), ZERO)
     wages = statutory_wages(gross, earned["hra"])
+
+    # One-off amounts count for income and professional tax, but not for PF and ESI, which follow regular wages.
+    extra = [{"key": f"one_off_{o.id}", "label": o.label, "amount": o.amount, "why": "A one-off payment for this month."} for o in one_offs if o.amount > 0]
+    earnings += extra
+    gross += sum((e["amount"] for e in extra), ZERO)
 
     deductions: List[Dict[str, Any]] = []
     employer: List[Dict[str, Any]] = []
@@ -139,9 +162,20 @@ def calculate_pay(
     if pt:
         basis = f"half-year pay of {inr(income)}" if is_half_yearly(state) else f"monthly pay of {inr(gross)}"
         deductions.append({"key": "professional_tax", "label": "Professional tax", "amount": pt, "why": f"{STATES[state]} charges this on {basis}."})
+    why = "The monthly amount HR set for you."
+    if tds is None:
+        rest, start = tax_year or TaxYear(gross * 11, ZERO, 12), tax_year_start(year, month)
+        annual = rest.other_income + gross
+        yearly = income_tax(max(ZERO, annual - STANDARD_DEDUCTION)) if start >= INCOME_TAX_FROM else ZERO
+        tds = max(ZERO, (yearly - rest.deducted) / rest.months).quantize(Decimal(1), ROUND_HALF_UP)
+        why = (
+            f"Your pay from April {start.year} to March {start.year + 1} comes to about {inr(annual)}. Less the {inr(STANDARD_DEDUCTION)} "
+            f"standard deduction, the tax on it is {inr(yearly)}, spread over the months. New tax regime."
+        )
     tds = min(money(tds), max(ZERO, gross - sum((d["amount"] for d in deductions), ZERO)))
     if tds:
-        deductions.append({"key": "tds", "label": "Income tax (TDS)", "amount": tds, "why": "The monthly amount HR set from your tax declaration."})
+        deductions.append({"key": "tds", "label": "Income tax (TDS)", "amount": tds, "why": why})
+    deductions += [{"key": f"one_off_{o.id}", "label": o.label, "amount": -o.amount, "why": "A one-off deduction for this month."} for o in one_offs if o.amount < 0]
 
     total = sum((d["amount"] for d in deductions), ZERO)
     return {
@@ -288,14 +322,25 @@ async def build_payslips(
         ).all()
     )
     half_year = half_year_start(year, month)
-    issued: Dict[tuple[str, int], Decimal] = {}
-    if is_half_yearly(company.state):
-        rows = await db.execute(
-            select(Payslip.employee_id, PayrollRun.year, PayrollRun.month, Payslip.gross)
-            .join(PayrollRun)
-            .where(Payslip.company_id == company.id, PayrollRun.year * 100 + PayrollRun.month >= half_year.year * 100 + half_year.month, *mine(Payslip.employee_id))
-        )
-        issued = {(emp_id, y * 100 + m): gross for emp_id, y, m, gross in rows.all()}
+    tax_year = [tax_year_start(year, month)]
+    while len(tax_year) < 12:
+        tax_year.append(next_month(tax_year[-1]))
+    period = PayrollRun.year * 100 + PayrollRun.month
+    rows = await db.execute(
+        select(Payslip.employee_id, period, Payslip.gross, Payslip.tds)
+        .join(PayrollRun)
+        .where(Payslip.company_id == company.id, period.between(*(d.year * 100 + d.month for d in (tax_year[0], tax_year[-1]))), *mine(Payslip.employee_id))
+    )
+    issued = {(emp_id, ym): (gross, tds) for emp_id, ym, gross, tds in rows.all()}
+    one_offs = _group(
+        (
+            await db.execute(
+                select(OneOffPayment)
+                .where(OneOffPayment.company_id == company.id, OneOffPayment.year == year, OneOffPayment.month == month, *mine(OneOffPayment.employee_id))
+                .order_by(OneOffPayment.created_at)
+            )
+        ).scalars()
+    )
 
     slips = []
     for emp in people:
@@ -317,17 +362,37 @@ async def build_payslips(
         entry_wage = entry.wage if entry else ZERO
         covered = company.esi_enabled and statutory_wages(entry_wage, salary_components(entry_wage)["hra"]) <= ESI_WAGE_LIMIT
 
+        state = emp.work_state or company.state
+        extras = one_offs.get(emp.id, [])
         income = None
-        if is_half_yearly(company.state):
-            income = money(wage * counts["paid_days"] / last.day)
+        if is_half_yearly(state):
+            income = money(wage * counts["paid_days"] / last.day) + sum((o.amount for o in extras if o.amount > 0), ZERO)
             cursor = max(half_year, emp.joining_date.replace(day=1))
             while cursor < first:
                 rev = _effective(history, cursor)
-                income += issued.get((emp.id, cursor.year * 100 + cursor.month), rev.wage if rev else ZERO)
+                income += issued.get((emp.id, cursor.year * 100 + cursor.month), (rev.wage if rev else ZERO, ZERO))[0]
                 cursor = next_month(cursor)
 
+        # Months without an issued payslip are taken at full pay and as having carried their share of the tax.
+        other_income = deducted = ZERO
+        months = 1
+        for m in tax_year:
+            _, m_end = month_bounds(m.year, m.month)
+            employed = (min(m_end, emp.last_working_day or m_end) - max(m, emp.joining_date)).days + 1
+            if m != first and (slip := issued.get((emp.id, m.year * 100 + m.month))):
+                other_income, deducted = other_income + slip[0], deducted + slip[1]
+            elif m != first and employed > 0:
+                rev = _effective(history, m_end)
+                other_income += money((rev.wage if rev else ZERO) * employed / m_end.day)
+                months += 1
+
+        details = read_details(emp)
         slips.append(
             {
+                "state": state,
+                "has_pan": "pan" in details,
+                "has_bank": "bank_account" in details,
+                "tax_set_by_hr": current is not None and current.tds is not None,
                 "employee_id": emp.employee_id,
                 "employee_uuid": emp.id,
                 "employee_name": f"{emp.first_name} {emp.last_name}".strip(),
@@ -343,9 +408,11 @@ async def build_payslips(
                     wage,
                     year,
                     month,
-                    state=company.state,
+                    state=state,
                     paid_days=counts["paid_days"],
-                    tds=current.tds if current else ZERO,
+                    tds=current.tds if current else None,
+                    tax_year=TaxYear(other_income, deducted, months),
+                    one_offs=extras,
                     pf=company.pf_enabled and emp.pf_member,
                     pf_capped=company.pf_capped,
                     esi=covered,
@@ -393,8 +460,13 @@ async def _checks(db: AsyncSession, company: Company, year: int, month: int, sli
 
     if not company.state:
         add("Choose your state in Settings. It decides professional tax.", blocking=True)
-    elif not knows_professional_tax(company.state):
-        add(f"Rostra does not work out professional tax for {STATES[company.state]} yet, so none is deducted. Ask your accountant what applies.")
+    for state in sorted({s["state"] for s in slips if s["state"] and not knows_professional_tax(s["state"])}):
+        add(f"Rostra does not work out professional tax for {STATES[state]} yet, so none is deducted. Ask your accountant what applies.")
+    if date(year, month, 1) > INCOME_TAX_CHECKED_UNTIL:
+        add(f"Income tax still uses the rates of {INCOME_TAX_CHECKED_UNTIL.year - 1}-{INCOME_TAX_CHECKED_UNTIL.year % 100}. Ask your accountant whether they have changed.")
+    no_bank = [s["employee_name"] for s in slips if s["wage"] and not s["has_bank"]]
+    if no_bank and any(s["has_bank"] for s in slips):  # nobody has one: the company pays without the bank file
+        add(f"No bank account saved, so not in the bank payments: {', '.join(no_bank)}.")
 
     first, last = month_bounds(year, month)
     previous = date(year - (month == 1), (month - 2) % 12 + 1, 1)
@@ -426,8 +498,13 @@ async def _checks(db: AsyncSession, company: Company, year: int, month: int, sli
             add(f"did not check out on {n} day{'s' if n != 1 else ''}. Counted as full days", s)
         if s["employee_uuid"] in waiting:
             add("has a leave request for this month that nobody has decided", s)
-        if s["wage"] * 12 > TAX_FREE_ANNUAL_WAGE and not any(d["key"] == "tds" for d in s["deductions"]):
-            add(f"earns {inr(s['wage'] * 12)} a year but has no income tax (TDS) set", s)
+        taxed = any(d["key"] == "tds" for d in s["deductions"])
+        if s["tax_set_by_hr"] and not taxed and s["wage"] * 12 > TAX_FREE_ANNUAL_WAGE:
+            add(f"earns {inr(s['wage'] * 12)} a year but their income tax (TDS) is set to nothing", s)
+        if taxed and not s["has_pan"]:
+            add("pays income tax but has no PAN saved. Without a PAN a higher rate can apply", s)
+        if s["net_salary"] < 0:
+            add("owes more in deductions than they earn. Lower a one-off deduction", s, blocking=True)
         old = before.get(s["employee_uuid"])
         if old and abs(s["net_salary"] - old) > old / 4:
             add(f"gets {inr(s['net_salary'])}, against {inr(old)} last month", s)
@@ -463,7 +540,7 @@ async def finalize_payroll(db: AsyncSession, company: Company, actor: Profile, y
     users = dict((await db.execute(select(Employee.id, Employee.user_id).where(Employee.company_id == company.id))).all())
     for s in slips:
         data = PayslipOut.model_validate({**s, "status": "FINAL", "finalized_at": as_utc(run.finalized_at)}).model_dump(mode="json")
-        db.add(Payslip(run_id=run.id, company_id=company.id, employee_id=s["employee_uuid"], gross=s["gross_salary"], net=s["net_salary"], data=data))
+        db.add(Payslip(run_id=run.id, company_id=company.id, employee_id=s["employee_uuid"], gross=s["gross_salary"], net=s["net_salary"], tds=next((d["amount"] for d in s["deductions"] if d["key"] == "tds"), ZERO), data=data))
         db.add(Notification(company_id=company.id, user_id=users[s["employee_uuid"]], type="PAYSLIP", title=f"Your {label} payslip is ready", message=f"Net pay {inr(s['net_salary'])}. Open Pay to see how it was worked out."))
     record(db, actor, "payroll", f"closed payroll for {label}, {len(slips)} payslips")
     await db.commit()
@@ -485,14 +562,14 @@ async def reopen_payroll(db: AsyncSession, company: Company, actor: Profile, yea
 async def set_salary(
     db: AsyncSession, actor: Profile, employee: Employee, wage: Optional[float] = None, tds: Optional[float] = None, effective_from: Optional[date] = None
 ) -> SalaryStructure:
-    """Changes pay from a given month on (this month by default). The caller commits."""
+    """Changes pay from a given month on (this month by default). Without `tds` Rostra works out the income tax. The caller commits."""
     today = today_ist()
     start = max(effective_from or today, employee.joining_date).replace(day=1)
     if start > today and start > employee.joining_date:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A salary change can start this month or earlier, not in the future.")
     current = (await db.execute(select(SalaryStructure).where(SalaryStructure.employee_id == employee.id))).scalar_one_or_none()
     new_wage = money(wage) if wage is not None else (current.wage if current else ZERO)
-    new_tds = money(tds) if tds is not None else (current.tds if current else ZERO)
+    new_tds = money(tds) if tds is not None else None
     if current and (current.wage, current.tds) == (new_wage, new_tds) and effective_from is None:
         return current
     if current:  # someone joining after the month was closed still needs a salary for the next one
@@ -516,7 +593,8 @@ async def set_salary(
         change = f"set the monthly wage to {inr(new_wage)}" if not old else f"changed the monthly wage from {inr(old)} to {inr(new_wage)}"
         record(db, actor, "salary", f"{change} from {start:%B %Y}", employee)
     else:
-        record(db, actor, "salary", f"set monthly income tax to {inr(new_tds)} from {start:%B %Y}", employee)
+        change = "left the income tax to Rostra" if new_tds is None else f"set monthly income tax to {inr(new_tds)}"
+        record(db, actor, "salary", f"{change} from {start:%B %Y}", employee)
     await db.flush()
     return current
 
@@ -525,7 +603,7 @@ def start_salary(db: AsyncSession, actor: Profile, employee: Employee, wage: flo
     """The first salary of someone who was just added. Anyone who may already have one goes through set_salary."""
     start, amount = max(today_ist(), employee.joining_date).replace(day=1), money(wage)
     for model in (SalaryRevision, SalaryStructure):
-        db.add(model(company_id=employee.company_id, employee_id=employee.id, effective_from=start, wage=amount, tds=ZERO))
+        db.add(model(company_id=employee.company_id, employee_id=employee.id, effective_from=start, wage=amount))
     record(db, actor, "salary", f"set the monthly wage to {inr(amount)} from {start:%B %Y}", employee)
 
 
@@ -534,3 +612,54 @@ async def headcount(db: AsyncSession, company_id: str) -> int:
     stmt = select(func.count()).select_from(Employee).where(Employee.company_id == company_id, Employee.status != EmployeeStatus.TERMINATED)
     return (await db.execute(stmt)).scalar_one()
 
+
+async def one_offs_of(db: AsyncSession, company_id: str, year: int, month: int) -> List[Dict[str, Any]]:
+    stmt = (
+        select(OneOffPayment, Employee)
+        .join(Employee, Employee.id == OneOffPayment.employee_id)
+        .where(OneOffPayment.company_id == company_id, OneOffPayment.year == year, OneOffPayment.month == month)
+        .order_by(OneOffPayment.created_at)
+    )
+    return [
+        {"id": o.id, "label": o.label, "amount": o.amount, "employee_id": e.employee_id, "employee_name": f"{e.first_name} {e.last_name}".strip()}
+        for o, e in (await db.execute(stmt)).all()
+    ]
+
+
+async def add_one_off(db: AsyncSession, actor: Profile, employee: Employee, year: int, month: int, label: str, amount: float) -> None:
+    first, last = month_bounds(year, month)
+    if employee.joining_date > last or (employee.last_working_day and employee.last_working_day < first):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{employee.first_name} did not work here in {first:%B %Y}.")
+    await assert_months_open(db, employee.company_id, first, last)
+    value = money(amount)
+    db.add(OneOffPayment(company_id=employee.company_id, employee_id=employee.id, year=year, month=month, label=label, amount=value))
+    record(db, actor, "salary", f"added a one-off {'payment' if value > 0 else 'deduction'} of {inr(abs(value))} for {first:%B %Y}: {label}", employee)
+    await db.commit()
+
+
+async def remove_one_off(db: AsyncSession, actor: Profile, one_off: OneOffPayment) -> None:
+    first, last = month_bounds(one_off.year, one_off.month)
+    await assert_months_open(db, one_off.company_id, first, last)
+    kind = "payment" if one_off.amount > 0 else "deduction"
+    record(db, actor, "salary", f"removed the one-off {kind} of {inr(abs(one_off.amount))} for {first:%B %Y}: {one_off.label}", one_off.employee)
+    await db.delete(one_off)
+    await db.commit()
+
+
+async def bank_file(db: AsyncSession, actor: Profile, year: int, month: int) -> Dict[str, Any]:
+    """Who gets how much on which account, for a closed month only, so the figures can no longer move."""
+    run = await get_run(db, actor.company_id, year, month)
+    label = f"{date(year, month, 1):%B %Y}"
+    if not run:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Close {label} first. Until then the amounts can still change.")
+    stmt = select(Payslip.net, Employee).join(Employee, Employee.id == Payslip.employee_id).where(Payslip.run_id == run.id, Payslip.net > 0)
+    payments, missing = [], []
+    for net, emp in (await db.execute(stmt.order_by(Employee.employee_id))).all():
+        name, details = f"{emp.first_name} {emp.last_name}".strip(), read_details(emp)
+        if "bank_account" in details:
+            payments.append({"employee_id": emp.employee_id, "name": name, "bank_account": details["bank_account"], "bank_ifsc": details["bank_ifsc"], "amount": net})
+        else:
+            missing.append(name)
+    record(db, actor, "payroll", f"downloaded the bank payments for {label}, with {len(payments)} account numbers")
+    await db.commit()
+    return {"payments": payments, "missing": missing}

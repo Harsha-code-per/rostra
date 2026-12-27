@@ -6,22 +6,24 @@ import io
 import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, EmailStr, Field, ValidationError
+from pydantic import EmailStr, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.clock import today_ist
+from app.core.statutory import STATES
 from app.core.security import get_password_hash
 from app.models.employee import Employee
 from app.models.profile import Profile, UserRole
 from app.models.reset_token import PasswordResetToken
 from app.services.audit_service import record
 from app.services.email_service import email_service
+from app.services.pay_details import PayDetails, write_details
 from app.services.payroll_service import headcount, start_salary
 
 MAX_PEOPLE = 500
@@ -36,15 +38,21 @@ COLUMNS = {
     "designation": ("jobtitle", "designation", "title", "role"),
     "joining_date": ("joiningdate", "dateofjoining", "doj", "joined"),
     "wage": ("monthlywage", "wage", "monthlysalary", "monthlygross", "salary"),
+    "work_state": ("workstate", "state"),
+    "pan": ("pan", "pannumber"),
+    "uan": ("uan", "uannumber", "pfuan"),
+    "bank_account": ("bankaccount", "accountnumber", "bankaccountnumber", "accountno"),
+    "bank_ifsc": ("ifsc", "ifsccode", "bankifsc"),
 }
 REQUIRED = ("first_name", "last_name", "email", "department", "designation", "joining_date")
 LABELS = {
     "first_name": "First name", "last_name": "Last name", "email": "Work email", "employee_id": "Employee ID", "phone": "Phone",
     "department": "Department", "designation": "Job title", "joining_date": "Joining date", "wage": "Monthly wage",
+    "work_state": "Work state", "pan": "PAN", "uan": "UAN", "bank_account": "Bank account", "bank_ifsc": "IFSC",
 }
 
 
-class Row(BaseModel):
+class Row(PayDetails):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
@@ -54,6 +62,7 @@ class Row(BaseModel):
     designation: str = Field(min_length=1, max_length=100)
     joining_date: date
     wage: Optional[float] = Field(default=None, gt=0, le=100_000_000)
+    work_state: Optional[Literal[tuple(STATES)]] = None
 
 
 def _refuse(message: str) -> HTTPException:
@@ -107,11 +116,14 @@ def _check(raw: Dict[str, Any]) -> tuple[Optional[Row], List[str]]:
         except ValueError:
             problems.append("Joining date is not a date. Write it like 2026-04-01 or 01/04/2026")
             values["joining_date"] = today_ist()  # reported once, above
+    if values["work_state"]:  # a code or a name
+        given = values["work_state"].strip().lower()
+        values["work_state"] = next((code for code, name in STATES.items() if given in (code.lower(), name.lower())), given)
     try:
         row = Row(**values)
     except ValidationError as e:
-        for field in dict.fromkeys(err["loc"][0] for err in e.errors()):
-            problems.append(f"{LABELS[field]} is {'not valid' if values[field] else 'missing'}")
+        for field in dict.fromkeys(err["loc"][0] if err["loc"] else None for err in e.errors()):
+            problems.append("The account number and its IFSC belong together" if field is None else f"{LABELS[field]} is {'not valid' if values[field] else 'missing'}")
         return None, problems
     return row, problems
 
@@ -174,8 +186,9 @@ async def import_people(db: AsyncSession, actor: Profile, text: str, save: bool)
         for row, person, profile in added:
             person["employee"] = Employee(
                 company_id=actor.company_id, user_id=profile.id, email=person["email"],
-                **row.model_dump(exclude={"email", "wage"}),
+                **row.model_dump(exclude={"email", "wage", *PayDetails.model_fields}),
             )
+            write_details(person["employee"], PayDetails(**row.model_dump(include=set(PayDetails.model_fields))))
             db.add(person["employee"])
         await db.flush()
         for row, person, profile in added:

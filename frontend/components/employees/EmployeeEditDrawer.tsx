@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
-import type { Employee } from "@/lib/types";
+import type { CompanySettingsView, Employee } from "@/lib/types";
 import { todayInIndia } from "@/lib/utils";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog } from "@/components/shared/Dialog";
 import { LeaveBalances } from "@/components/employees/LeaveBalances";
+import { PayDetails } from "@/components/employees/PayDetails";
 import { ResetTwoStep } from "@/components/shared/ResetTwoStep";
 import { inputClass } from "@/components/shared/AuthShell";
 
@@ -39,12 +40,17 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
     lastWorkingDay: employee.lastWorkingDay ?? todayInIndia(),
     pfMember: employee.pfMember,
     ptExempt: employee.ptExempt,
+    workState: employee.workState ?? "",
     ecName: employee.emergencyContact?.name ?? "",
     ecRel: employee.emergencyContact?.relationship ?? "",
     ecPhone: employee.emergencyContact?.phone ?? "",
   });
+  const [states, setStates] = useState<CompanySettingsView["states"]>([]);
+  useEffect(() => {
+    if (isStaff) RostraApi.getCompanySettings().then((s) => setStates(s.states)).catch(() => undefined); // the saved state still shows
+  }, [isStaff]);
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((p) => ({ ...p, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value }));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +67,7 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
               joiningDate: f.joiningDate,
               pfMember: f.pfMember,
               ptExempt: f.ptExempt,
+              workState: f.workState || null,
               status: f.ended ? "TERMINATED" : "ACTIVE",
               ...(f.ended ? { lastWorkingDay: f.lastWorkingDay } : {}),
             }
@@ -86,6 +93,16 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
           <Field id="ed-dept" label="Department"><input id="ed-dept" value={f.department} onChange={set("department")} required maxLength={100} className={inputClass} /></Field>
           <Field id="ed-desig" label="Designation"><input id="ed-desig" value={f.designation} onChange={set("designation")} required maxLength={100} className={inputClass} /></Field>
           <Field id="ed-joined" label="Joined"><input id="ed-joined" type="date" value={f.joiningDate} onChange={set("joiningDate")} required className={inputClass} /></Field>
+          <div className="sm:col-span-3">
+            <Field id="ed-state" label="Works in">
+              <select id="ed-state" value={f.workState} onChange={set("workState")} aria-describedby="ed-state-hint" className={inputClass}>
+                <option value="">The company&rsquo;s state</option>
+                {f.workState && !states.length && <option value={f.workState}>{f.workState}</option>}
+                {states.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+              </select>
+            </Field>
+            <p id="ed-state-hint" className="mt-1 text-sm text-slate-700">Decides their professional tax.</p>
+          </div>
           <div className="sm:col-span-3 flex flex-col gap-2.5 text-sm font-semibold text-slate-800">
             <label className="flex items-center gap-2.5"><input type="checkbox" checked={f.pfMember} onChange={set("pfMember")} className="h-5 w-5 accent-slate-900" /> Provident fund member</label>
             <label className="flex items-center gap-2.5"><input type="checkbox" checked={f.ptExempt} onChange={set("ptExempt")} className="h-5 w-5 accent-slate-900" /> Exempt from professional tax</label>
@@ -126,7 +143,15 @@ export function EmployeeEditDrawer({ employee, isOpen, onClose, onSaved }: Props
   return (
     <Dialog title="Edit profile" description={`${employee.firstName} ${employee.lastName} (${employee.employeeId})`} onClose={onClose} className="max-w-xl">
       <EditForm employee={employee} onClose={onClose} onSaved={onSaved} />
-      {(user?.role === "ADMIN" || user?.role === "HR") && <LeaveBalances employeeId={employee.employeeId} />}
+      {(user?.role === "ADMIN" || user?.role === "HR") && (
+        <>
+          <section aria-labelledby="pd-title" className="mt-6 pt-5 border-t border-slate-200">
+            <h3 id="pd-title" className="font-bold text-sm text-slate-900 mb-3">Bank and tax details</h3>
+            <PayDetails employeeId={employee.employeeId} canEdit />
+          </section>
+          <LeaveBalances employeeId={employee.employeeId} />
+        </>
+      )}
     </Dialog>
   );
 }

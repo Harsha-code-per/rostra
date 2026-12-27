@@ -6,10 +6,11 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.clock import month_bounds, today_ist
-from app.core.statutory import half_year_start, pf_ceiling, professional_tax
+from app.core.statutory import half_year_start, income_tax, pf_ceiling, professional_tax
 from app.models.attendance import Attendance, AttendanceStatus
+from app.models.payroll import OneOffPayment
 from app.services.calendar_service import WorkCalendar
-from app.services.payroll_service import calculate_pay, count_days, inr, salary_components
+from app.services.payroll_service import TaxYear, calculate_pay, count_days, inr, salary_components
 from tests.test_security_regressions import _first_sign_in, _new_user, _tenant
 
 D = Decimal
@@ -236,3 +237,104 @@ async def test_people_see_who_opened_and_changed_their_record(client: AsyncClien
     assert not any("company settings" in t for t in texts)
     assert (await client.get("/api/v1/activity", headers=me)).status_code == 403
     assert any("company settings" in e["summary"] for e in (await client.get("/api/v1/activity", headers=admin)).json())
+
+
+# ---- income tax -----------------------------------------------------------
+@pytest.mark.parametrize(
+    "taxable,tax",
+    [
+        (1_200_000, 0),  # nothing up to 12 lakh
+        (1_210_000, 10_400),  # marginal relief: 10,000 over the limit costs 10,000 and cess, not 61,500
+        (1_365_000, 88_140),  # 60,000 + 15% of 1,65,000, and 4% cess
+        (2_400_000, 312_000),
+        (5_100_000, 1_227_200),  # tax at 50 lakh (10,80,000) + the 1 lakh above it, and cess
+        (6_000_000, 1_578_720),  # 13,80,000 with 10% surcharge and cess
+    ],
+)
+def test_income_tax_for_a_year(taxable, tax):
+    assert income_tax(D(taxable)) == tax
+
+
+def test_income_tax_is_spread_over_the_year():
+    def tds(pay):
+        return next((d["amount"] for d in pay["deductions"] if d["key"] == "tds"), 0)
+
+    assert tds(calculate_pay(100000, 2026, 12)) == 0
+    assert tds(calculate_pay(120000, 2026, 12)) == 7345  # 14,40,000 a year: 88,140 / 12
+    assert tds(calculate_pay(120000, 2026, 12, tds=D(0))) == 0  # HR's figure wins, zero included
+    # Eight issued months took 7,345 each. The rest of the tax falls on the four months left.
+    later = TaxYear(D(120000) * 11, D(7345) * 8, 4)
+    assert tds(calculate_pay(120000, 2026, 12, tax_year=later)) == 7345
+    bonus = OneOffPayment(id="b", label="Bonus", amount=D(100000))
+    pay = calculate_pay(120000, 2026, 12, tax_year=later, one_offs=(bonus,))
+    assert tds(pay) == 7345 + 3900  # 15% and cess on 1,00,000, over four months
+    assert pay["gross_salary"] == 220000 and next(d for d in pay["deductions"] if d["key"] == "pf")["amount"] == 3000  # not on the bonus
+    assert tds(calculate_pay(900000, 2025, 3)) == 0  # before the rules Rostra knows
+
+
+async def test_one_off_amounts_tax_and_the_bank_file(client: AsyncClient):
+    admin, user = await _company(client, wage=400000)
+    code, period = user["employee_id"], {"year": last_month().year, "month": last_month().month}
+    await _mark_present(client, admin, code)
+    me = await _first_sign_in(client, user["email"], user["password"])
+
+    async def register():
+        r = (await client.get("/api/v1/payroll/register", params=period, headers=admin)).json()
+        return r, next(s for s in r["payslips"] if s["employee_id"] == code)
+
+    def line(slip, side, label):
+        return next((x["amount"] for x in slip[side] if x["label"] == label), None)
+
+    before, slip = await register()
+    tax = line(slip, "deductions", "Income tax (TDS)")
+    assert tax and any("no PAN" in c["text"] for c in before["checks"])
+
+    add = {**period, "employee_id": code}
+    assert (await client.post("/api/v1/payroll/one-offs", json={**add, "label": "Bonus", "amount": 10000}, headers=me)).status_code == 403
+    assert (await client.post("/api/v1/payroll/one-offs", json={**add, "label": "Bonus", "amount": 10000}, headers=admin)).status_code == 201
+    lent = (await client.post("/api/v1/payroll/one-offs", json={**add, "label": "Advance", "amount": -999999}, headers=admin)).json()[1]
+    r, slip = await register()
+    assert any(c["blocking"] and "more in deductions" in c["text"] for c in r["checks"])
+    assert (await client.post("/api/v1/payroll/runs", json=period, headers=admin)).status_code == 400
+    assert (await client.delete(f"/api/v1/payroll/one-offs/{lent['id']}", headers=admin)).status_code == 204
+    _, slip = await register()
+    assert line(slip, "earnings", "Bonus") == 10000 and line(slip, "deductions", "Income tax (TDS)") > tax
+
+    # Bank and tax details: checked, kept encrypted, shown masked, and the person is told.
+    details = f"/api/v1/employees/{code}/pay-details"
+    bank = {"pan": "abcpd1234e", "uan": "1009 0420 1234", "bank_account": "001234567890", "bank_ifsc": "hdfc0001234"}
+    assert (await client.put(details, json=bank, headers=me)).status_code == 403
+    for wrong in ({"pan": "ABCD"}, {"bank_account": "001234567890"}, {"bank_ifsc": ""} | {"bank_account": "123456789"}):
+        assert (await client.put(details, json=wrong, headers=admin)).status_code == 422
+    assert (await client.put(details, json=bank, headers=admin)).status_code == 200
+    seen = (await client.get(details, headers=me)).json()
+    assert seen == {"pan": "••••234E", "uan": "••••1234", "bank_account": "••••7890", "bank_ifsc": "HDFC0001234"}
+    assert (await client.put(details, json={"uan": "100904201235"}, headers=admin)).json()["pan"] == "••••234E"  # the rest stays
+    told = (await client.get("/api/v1/notifications", headers=me)).text
+    assert "ending 7890" in told and "001234567890" not in told
+
+    path = f"/api/v1/payroll/runs/{period['year']}/{period['month']}/bank-file"
+    assert (await client.get(path, headers=admin)).status_code == 409  # still open
+    closed = await client.post("/api/v1/payroll/runs", json=period, headers=admin)
+    net = next(s for s in closed.json()["payslips"] if s["employee_id"] == code)["net_salary"]
+    assert (await client.get(path, headers=me)).status_code == 403
+    out = (await client.get(path, headers=admin)).json()
+    assert out["payments"] == [{"employee_id": code, "name": "T U", "bank_account": "001234567890", "bank_ifsc": "HDFC0001234", "amount": net}] and out["missing"] == []
+    assert (await client.post("/api/v1/payroll/one-offs", json={**add, "label": "Late", "amount": 5}, headers=admin)).status_code == 409
+
+
+async def test_professional_tax_follows_the_persons_own_state(client: AsyncClient):
+    admin, user = await _company(client)  # Karnataka: 200 a month
+    code, period = user["employee_id"], {"year": last_month().year, "month": last_month().month}
+    await _mark_present(client, admin, code)
+    assert (await client.put(f"/api/v1/employees/{code}", json={"work_state": "XX"}, headers=admin)).status_code == 422
+
+    async def tax():
+        slip = (await client.get(f"/api/v1/payroll/{code}", params=period, headers=admin)).json()
+        return sum(d["amount"] for d in slip["deductions"] if d["key"] == "professional_tax")
+
+    assert await tax() >= 200
+    assert (await client.put(f"/api/v1/employees/{code}", json={"work_state": "DL"}, headers=admin)).json()["work_state"] == "DL"
+    assert await tax() == 0
+    await client.put(f"/api/v1/employees/{code}", json={"work_state": None}, headers=admin)
+    assert await tax() >= 200

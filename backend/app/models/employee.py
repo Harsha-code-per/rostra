@@ -35,6 +35,8 @@ class Employee(Base):
     last_working_day = Column(Date, nullable=True)
     pf_member = Column(Boolean, default=True, nullable=False)  # PF is optional for new joiners above the wage ceiling
     pt_exempt = Column(Boolean, default=False, nullable=False)  # e.g. over 65, disability, women up to 25,000 in Maharashtra
+    work_state = Column(String(2), nullable=True)  # only when it is not the company's state; decides professional tax
+    pay_details = Column(Text, nullable=True)  # PAN, UAN and bank account, encrypted; see services/pay_details.py
     status = Column(SAEnum(EmployeeStatus, native_enum=False), default=EmployeeStatus.ACTIVE, nullable=False, index=True)
     avatar_url = Column(Text, nullable=True)
     address = Column(Text, nullable=True)

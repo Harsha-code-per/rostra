@@ -62,6 +62,12 @@ async def test_import_checks_first_then_adds_everyone(client: AsyncClient, db_se
     problems = [p["problems"] for p in (await _import(client, admin, clash)).json()["people"]]
     assert problems == [["This email already has an account", "This employee ID is already used"], ["This email is in the file more than once"], ["This email is in the file more than once"]]
 
+    details = f"{HEAD},Work state,PAN,Bank account,IFSC\nRavi,Das,ravi@import-co.example.com,,,Sales,Agent,2026-04-01,,"
+    out = (await _import(client, admin, f"{details}Nowhere,ABC,1.23E+11,\n")).json()
+    assert out["people"][0]["problems"] == ["PAN is not valid", "Bank account is not valid", "Work state is not valid"]
+    assert (await _import(client, admin, f"{details}karnataka,ABCPD1234E,001234567890,\n")).json()["people"][0]["problems"] == ["The account number and its IFSC belong together"]
+    assert (await _import(client, admin, f"{details}karnataka,ABCPD1234E,001234567890,HDFC0001234\n")).json()["people"][0]["problems"] == []
+
     # Semicolons, a byte order mark, our own number format and a comma inside quotes, as spreadsheets write them.
     good = "\ufeff" + HEAD.replace(",", ";") + '\r\nRavi;Das;Ravi@import-co.example.com;;98765;Sales;"Agent, senior";01/04/2026;"₹ 45,000"\r\n;;;;;;;;\r\nMeera;Iyer;meera@import-co.example.com;X-9;;Sales;Agent;2026-05-04;\r\n'
     checked = (await _import(client, admin, good)).json()
@@ -116,6 +122,7 @@ async def test_export_holds_the_companys_data_and_no_secrets(client: AsyncClient
     people = list(csv.DictReader(io.StringIO(text["people.csv"])))
     assert "alex.rivera@demo.example.com" in {p["Email"] for p in people}
     assert all(p["Employee id"].count(" ") for p in csv.DictReader(io.StringIO(text["attendance.csv"])))  # code and name, not an internal id
+    assert people[0].keys() >= {"PAN", "UAN", "bank account", "IFSC"} and "Pay details" not in people[0]
     assert not any(word in "".join(text.values()).lower() for word in ("password hash", "totp", "$2b$", "sealed"))
     log = (await client.get("/api/v1/activity", headers=admin)).json()
     assert log[0]["summary"].startswith("downloaded all company data")

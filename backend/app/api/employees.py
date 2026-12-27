@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.core.statutory import STATES
 from app.core.clock import today_ist
 from app.core.permissions import MANAGED_ROLES, get_current_user, may_manage, require_roles, role_value
 from app.models.profile import Profile
@@ -12,10 +13,12 @@ from app.models.employee import Employee, EmployeeStatus
 from app.services.audit_service import record, record_view
 from app.services.calendar_service import assert_months_open
 from app.services.import_service import import_people
+from app.models.notification import Notification
+from app.services.pay_details import NAMES, PayDetails, masked, read_details, write_details
 from app.services.leave_service import sync_leave_status
 from app.services.payroll_service import headcount, set_salary
 from app.services.sign_in_service import turn_off
-from app.schemas.employee import EmployeeOut, EmployeeUpdate, ImportOut, ImportRequest
+from app.schemas.employee import EmployeeOut, EmployeeUpdate, ImportOut, ImportRequest, MaskedPayDetails
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
 
@@ -56,7 +59,8 @@ def employee_to_out(emp: Employee, include_private: bool = True) -> EmployeeOut:
         address=emp.address if include_private else None,
         emergency_contact=(emp.emergency_contact or {}) if include_private else {},
         wage=wage_val,
-        tds=(emp.salary_structure.tds if emp.salary_structure else 0.0) if include_private else 0.0,
+        tds=emp.salary_structure.tds if emp.salary_structure and include_private else None,
+        work_state=emp.work_state if include_private else None,
         last_working_day=emp.last_working_day if include_private else None,
         pf_member=emp.pf_member if include_private else None,
         pt_exempt=emp.pt_exempt if include_private else None,
@@ -179,18 +183,20 @@ async def update_employee(
     changes = updates.model_dump(exclude_unset=True)
     if not is_admin_or_hr:
         changes = {k: v for k, v in changes.items() if k in SELF_EDITABLE}
-    changes = {k: v for k, v in changes.items() if v is not None or k == "last_working_day"}
+    changes = {k: v for k, v in changes.items() if v is not None or k in ("last_working_day", "work_state")}
+    if changes.get("work_state") and changes["work_state"] not in STATES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose a state from the list")
     wage, tds = changes.pop("wage", None), changes.pop("tds", None)
     changes = {k: v for k, v in changes.items() if v != getattr(emp, k)}
     if emp.salary_structure:  # forms send the whole record back; an unchanged figure is not a change
         wage = None if wage == float(emp.salary_structure.wage) else wage
-        tds = None if tds == float(emp.salary_structure.tds) else tds
+        tds = None if tds is None or tds == emp.salary_structure.tds else tds
 
     # Pay, deductions and access follow the same rule as creating the account.
     ends_or_restores = "status" in changes and EmployeeStatus.TERMINATED in (changes["status"], emp.status)
     if ends_or_restores and role_value(emp.profile.role) not in MANAGED_ROLES[user_role]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"{user_role} accounts cannot end or restore this person's access")
-    if (wage is not None or tds is not None or changes.keys() & {"pf_member", "pt_exempt", "joining_date"}) and not may_manage(current_user, emp.profile):
+    if (wage is not None or tds is not None or changes.keys() & {"pf_member", "pt_exempt", "work_state", "joining_date"}) and not may_manage(current_user, emp.profile):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change this person's pay")
 
     today = today_ist()
@@ -220,12 +226,39 @@ async def update_employee(
         words = ", ".join(FIELD_NAMES.get(k, k.replace("_", " ")) for k in changes)
         record(db, current_user, "people", f"changed {words}", emp)
     if wage is not None or tds is not None:
-        await set_salary(db, current_user, emp, wage, tds)
+        await set_salary(db, current_user, emp, wage, tds if tds is not None or not emp.salary_structure else emp.salary_structure.tds)
     await db.commit()
 
     await db.refresh(emp)
     await db.refresh(emp, ["salary_structure"])
     return employee_to_out(emp)
+
+
+@router.get("/{id_or_emp_id}/pay-details", response_model=MaskedPayDetails)
+async def get_pay_details(id_or_emp_id: str, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
+    if emp.user_id != current_user.id and role_value(current_user.role) not in ("ADMIN", "HR"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot see this person's bank and tax details")
+    return masked(read_details(emp))
+
+
+@router.put("/{id_or_emp_id}/pay-details", response_model=MaskedPayDetails)
+async def update_pay_details(
+    id_or_emp_id: str, req: PayDetails, current_user: Profile = Depends(require_roles(["ADMIN", "HR"])), db: AsyncSession = Depends(get_db)
+):
+    """Only HR changes these, and the person is always told: a changed bank account is how salaries get stolen."""
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
+    if not may_manage(current_user, emp.profile):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change this person's bank and tax details")
+    changed = write_details(emp, req)
+    if changed:
+        words = ", ".join(NAMES[k] for k in changed)
+        if changed.get("bank_account"):
+            words += f" (now ending {changed['bank_account'][-4:]})"
+        record(db, current_user, "people", f"changed {words}", emp)
+        db.add(Notification(company_id=emp.company_id, user_id=emp.user_id, type="PAY_DETAILS", title="Your bank or tax details changed", message=f"Changed: {words}. If you did not ask for this, tell HR now."))
+        await db.commit()
+    return masked(read_details(emp))
 
 
 @router.delete("/{id_or_emp_id}/two-step", status_code=status.HTTP_204_NO_CONTENT)
