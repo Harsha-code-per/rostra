@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from fastapi.encoders import jsonable_encoder
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -65,7 +66,7 @@ app.add_middleware(
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors(), "message": "Validation Error"},
+        content={"detail": jsonable_encoder(exc.errors(), custom_encoder={Exception: str}), "message": "Validation Error"},
     )
 
 

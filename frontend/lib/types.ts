@@ -27,7 +27,10 @@ export interface Employee {
   address: string;
   emergencyContact: EmergencyContact;
   wage: number;
-  tds: number;
+  /** Monthly income tax HR has set. Null when Rostra works it out. */
+  tds: number | null;
+  /** Only when it is not the company's state. */
+  workState: string | null;
   lastWorkingDay: string | null;
   pfMember: boolean;
   ptExempt: boolean;
@@ -173,6 +176,27 @@ export interface Payslip extends PayBreakdown {
     openDays: number;
     paidDays: number;
   };
+}
+
+export interface PayDetails {
+  pan: string | null;
+  uan: string | null;
+  bankAccount: string | null;
+  bankIfsc: string | null;
+}
+
+export interface OneOff {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  label: string;
+  /** Below zero is taken off the pay. */
+  amount: number;
+}
+
+export interface BankFile {
+  payments: { employeeId: string; name: string; bankAccount: string; bankIfsc: string; amount: number }[];
+  missing: string[];
 }
 
 export interface PayrollCheck {

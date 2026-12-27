@@ -3,12 +3,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Download, Edit3, FileText, Lock, LockOpen } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Edit3, FileText, Landmark, Lock, LockOpen } from "lucide-react";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { PayrollRegister, Payslip } from "@/lib/types";
 import { downloadCsv, formatCurrency, formatDate, periodLabel, thisMonth } from "@/lib/utils";
 import { SalaryStructureEditor, type SalaryTarget } from "@/components/payroll/SalaryStructureEditor";
+import { OneOffs } from "@/components/payroll/OneOffs";
 import { PayslipModal } from "@/components/payroll/PayslipView";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { Dialog } from "@/components/shared/Dialog";
@@ -19,11 +20,12 @@ const secondary = "inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border 
 
 function registerRows(r: PayrollRegister) {
   const amount = (s: Payslip, side: "deductions" | "employer", key: string) => s[side].find((l) => l.key === key)?.amount ?? 0;
+  const oneOffs = (s: Payslip, side: "earnings" | "deductions") => s[side].filter((l) => l.key.startsWith("one_off")).reduce((sum, l) => sum + l.amount, 0);
   return [
-    ["Employee ID", "Name", "Department", "Monthly wage", "Days in month", "Paid days", "Unpaid days", "Gross", "Provident fund", "ESI", "Professional tax", "Income tax (TDS)", "Total deductions", "Net pay", "Company PF", "Company PF charges", "Company ESI", "Status"],
+    ["Employee ID", "Name", "Department", "Monthly wage", "Days in month", "Paid days", "Unpaid days", "Gross", "Provident fund", "ESI", "Professional tax", "Income tax (TDS)", "One-off payments", "One-off deductions", "Total deductions", "Net pay", "Company PF", "Company PF charges", "Company ESI", "Status"],
     ...r.payslips.map((s) => [
       s.employeeId, s.employeeName, s.department, s.wage, s.attendanceSummary.daysInMonth, s.attendanceSummary.paidDays, s.attendanceSummary.lossOfPayDays, s.grossSalary,
-      amount(s, "deductions", "pf"), amount(s, "deductions", "esi"), amount(s, "deductions", "professional_tax"), amount(s, "deductions", "tds"), s.totalDeductions, s.netSalary,
+      amount(s, "deductions", "pf"), amount(s, "deductions", "esi"), amount(s, "deductions", "professional_tax"), amount(s, "deductions", "tds"), oneOffs(s, "earnings"), oneOffs(s, "deductions"), s.totalDeductions, s.netSalary,
       amount(s, "employer", "pf"), amount(s, "employer", "pf_charges"), amount(s, "employer", "esi"), s.status === "FINAL" ? "Final" : "Estimate",
     ]),
   ];
@@ -38,6 +40,7 @@ export default function AdminPayrollPage() {
   const [slip, setSlip] = useState<Payslip | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [unpaid, setUnpaid] = useState<string[]>([]); // no bank account saved, so not in the bank file
   const [y, m] = period.split("-").map(Number);
   const label = periodLabel(m, y);
 
@@ -60,9 +63,19 @@ export default function AdminPayrollPage() {
   const openSalary = async (s: Payslip) => {
     try {
       const e = (await RostraApi.getEmployees({ search: s.employeeId })).find((x) => x.employeeId === s.employeeId);
-      setEditing({ employeeId: s.employeeId, name: s.employeeName, wage: e?.wage ?? s.wage, tds: e?.tds ?? 0 });
+      setEditing({ employeeId: s.employeeId, name: s.employeeName, wage: e?.wage ?? s.wage, tds: e?.tds ?? null });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not open the salary");
+    }
+  };
+
+  const bankFile = async () => {
+    try {
+      const { payments, missing } = await RostraApi.getBankFile(y, m);
+      if (payments.length) downloadCsv(`bank-payments-${period}.csv`, [["Name", "Account number", "IFSC", "Amount", "Reference"], ...payments.map((p) => [p.name, p.bankAccount, p.bankIfsc, p.amount, `Salary ${label} ${p.employeeId}`])]);
+      setUnpaid(missing);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not prepare the bank payments");
     }
   };
 
@@ -71,6 +84,7 @@ export default function AdminPayrollPage() {
     try {
       setRegister(closed ? await RostraApi.reopenPayroll(y, m) : await RostraApi.closePayroll(y, m));
       toast.success(closed ? `${label} is open again` : `${label} is closed. Everyone can see their payslip.`);
+      setUnpaid([]);
       setConfirming(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not change the month");
@@ -84,16 +98,17 @@ export default function AdminPayrollPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 p-6 rounded-3xl bg-white border border-slate-200 shadow-sm">
         <div className="max-w-xl">
           <h1 className="text-xl sm:text-2xl font-bold font-heading text-slate-900">Payroll</h1>
-          <p className="text-sm text-slate-600">Worked out from attendance and approved leave. Rostra does not move money; export the register for your bank.</p>
+          <p className="text-sm text-slate-600">Worked out from attendance and approved leave. Rostra does not move money; for a closed month you can download the payments for your bank.</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label htmlFor="pay-month" className="block text-sm font-semibold text-slate-800 mb-1.5">Month</label>
-            <input id="pay-month" type="month" max={thisMonth()} value={period} onChange={(e) => { if (e.target.value) { setRegister(null); setPeriod(e.target.value); } }} className={inputClass} />
+            <input id="pay-month" type="month" max={thisMonth()} value={period} onChange={(e) => { if (e.target.value) { setRegister(null); setUnpaid([]); setPeriod(e.target.value); } }} className={inputClass} />
           </div>
           <button onClick={() => register && downloadCsv(`payroll-${period}.csv`, registerRows(register))} disabled={!register?.payslips.length} className={secondary}>
             <Download className="w-4 h-4" aria-hidden="true" /> Export CSV
           </button>
+          {closed && <button onClick={bankFile} className={secondary}><Landmark className="w-4 h-4" aria-hidden="true" /> Bank payments</button>}
           {register && (!closed || user?.role === "ADMIN") && (
             <button onClick={() => setConfirming(true)} disabled={!closed && (blocked || !register.payslips.length)} className={closed ? secondary : primary}>
               {closed ? <LockOpen className="w-4 h-4" aria-hidden="true" /> : <Lock className="w-4 h-4" aria-hidden="true" />} {closed ? "Reopen month" : "Close month"}
@@ -111,6 +126,13 @@ export default function AdminPayrollPage() {
         </p>
       )}
 
+      {unpaid.length > 0 && (
+        <p role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-sm text-amber-950 flex gap-2">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <span><strong>Not in the bank payments:</strong> {unpaid.join(", ")}. {unpaid.length === 1 ? "This person has" : "These people have"} no bank account saved. Add it under Employees, then download again.</span>
+        </p>
+      )}
+
       {register && !closed && register.payslips.length > 0 && (
         <section aria-labelledby="checks" className="p-6 rounded-3xl bg-white border border-slate-200">
           <h2 id="checks" className="font-bold text-slate-900 mb-3">{checks.length ? `Look at ${checks.length === 1 ? "this" : `these ${checks.length}`} before you close ${label}` : `Ready to close ${label}`}</h2>
@@ -123,7 +145,7 @@ export default function AdminPayrollPage() {
                   <AlertTriangle className={`w-4 h-4 mt-0.5 shrink-0 ${c.blocking ? "text-rose-700" : "text-amber-700"}`} aria-hidden="true" />
                   <span>
                     {c.employeeName ? <><strong>{c.employeeName}</strong> {c.text}.</> : c.text}
-                    {c.blocking && <> <Link href="/dashboard/admin/settings" className="font-bold text-cyan-800 underline">Open Settings</Link></>}
+                    {c.blocking && !c.employeeName && <> <Link href="/dashboard/admin/settings" className="font-bold text-cyan-800 underline">Open Settings</Link></>}
                   </span>
                 </li>
               ))}
@@ -131,6 +153,8 @@ export default function AdminPayrollPage() {
           )}
         </section>
       )}
+
+      {register && !closed && register.payslips.length > 0 && <OneOffs key={period} period={period} people={register.payslips} onChanged={load} />}
 
       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {([["Gross pay", sum("grossSalary")], ["Deductions", sum("totalDeductions")], ["Net pay", sum("netSalary")]] as const).map(([k, v]) => (

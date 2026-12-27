@@ -101,3 +101,38 @@ def professional_tax(
     _, slabs, february = versions[-1]
     tax = _slab(gross, slabs)
     return Decimal(february if february and month == 2 and tax == slabs[-1][1] else tax)
+
+
+# Income tax on salary, new regime (the default one). In force since April 2025 and unchanged for 2026-27.
+INCOME_TAX_FROM, INCOME_TAX_CHECKED_UNTIL = date(2025, 4, 1), date(2027, 3, 31)
+STANDARD_DEDUCTION = Decimal(75_000)
+_TAX_SLABS = [(400_000, 5), (800_000, 10), (1_200_000, 15), (1_600_000, 20), (2_000_000, 25), (2_400_000, 30)]  # above, percent
+_TAX_FREE_UP_TO = Decimal(1_200_000)
+_SURCHARGES = [(5_000_000, 10), (10_000_000, 15), (20_000_000, 25)]
+_CESS = Decimal("1.04")
+
+
+def tax_year_start(year: int, month: int) -> date:
+    return date(year - (month < 4), 4, 1)
+
+
+def _slab_tax(taxable: Decimal) -> Decimal:
+    tax, below = Decimal(0), 0
+    for above, percent in _TAX_SLABS:
+        tax += max(Decimal(0), taxable - above) * (percent - below) / 100
+        below = percent
+    return tax
+
+
+def income_tax(taxable: Decimal) -> Decimal:
+    """Tax for a whole year on income after the standard deduction, with surcharge and cess."""
+    if taxable <= _TAX_FREE_UP_TO:
+        return Decimal(0)
+    # Marginal relief: a rupee above a limit never costs more than that rupee.
+    tax, percent = min(_slab_tax(taxable), taxable - _TAX_FREE_UP_TO), 0
+    for limit, more in _SURCHARGES:
+        if taxable > limit:
+            at_limit = _slab_tax(Decimal(limit)) * (100 + percent) / 100
+            tax = min(_slab_tax(taxable) * (100 + more) / 100, at_limit + taxable - limit)
+            percent = more
+    return (tax * _CESS).quantize(RUPEE, ROUND_HALF_UP)

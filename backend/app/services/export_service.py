@@ -16,8 +16,9 @@ from app.models.audit import AuditEvent
 from app.models.company import Company, Holiday
 from app.models.employee import Employee
 from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType
-from app.models.payroll import PayrollRun, Payslip, SalaryRevision
+from app.models.payroll import OneOffPayment, PayrollRun, Payslip, SalaryRevision
 from app.models.profile import Profile
+from app.services.pay_details import NAMES, read_details
 
 FILES = {
     "people": (Employee, Employee.employee_id),
@@ -27,6 +28,7 @@ FILES = {
     "leave-corrections": (LeaveAdjustment, LeaveAdjustment.created_at),
     "holidays": (Holiday, Holiday.day),
     "salary-history": (SalaryRevision, SalaryRevision.effective_from),
+    "one-off-payments": (OneOffPayment, OneOffPayment.created_at),
     "closed-months": (PayrollRun, PayrollRun.finalized_at),
     "payslips": (Payslip, Payslip.run_id),
     "change-log": (AuditEvent, AuditEvent.created_at),
@@ -72,6 +74,13 @@ async def export_company(db: AsyncSession, company: Company) -> bytes:
     for name, rows in mine.items():
         columns = [c.name for c in FILES[name][0].__table__.columns if c.name not in ("id", "company_id")]
         sheets[name] = ([c.replace("_", " ").capitalize() for c in columns], [[_cell(r[c], names) for c in columns] for r in rows])
+    # Bank and tax details are stored encrypted. The company gets its own data in a form it can use.
+    head, people = sheets["people"]
+    at = head.index("Pay details")
+    head[at : at + 1] = NAMES.values()
+    for person, cells in zip(mine["people"], people):
+        details = read_details(person)
+        cells[at : at + 1] = [details.get(k, "") for k in NAMES]
     fields = [c.name for c in Company.__table__.columns if c.name not in ("id", "slug", "domain")]
     sheets["company"] = (["Setting", "Value"], [[f.replace("_", " ").capitalize(), _cell(getattr(company, f), names)] for f in fields])
     return _zip(sheets)

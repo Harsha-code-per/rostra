@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import JSON, Column, String, Date, DateTime, ForeignKey, Integer, Numeric, UniqueConstraint
+from sqlalchemy import JSON, Column, String, Date, DateTime, ForeignKey, Index, Integer, Numeric, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.core.clock import today_ist
 from app.database import Base
@@ -18,7 +18,7 @@ class SalaryStructure(Base):
     employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
     effective_from = Column(Date, default=today_ist, nullable=False)
     wage = Column(Money, nullable=False)  # full monthly gross
-    tds = Column(Money, default=0, nullable=False)  # monthly income tax, entered by HR
+    tds = Column(Money, nullable=True)  # monthly income tax HR has set; empty when Rostra works it out
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -37,7 +37,7 @@ class SalaryRevision(Base):
     employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
     effective_from = Column(Date, nullable=False)  # always the first of a month
     wage = Column(Money, nullable=False)
-    tds = Column(Money, default=0, nullable=False)
+    tds = Column(Money, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
@@ -66,5 +66,23 @@ class Payslip(Base):
     employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
     gross = Column(Money, nullable=False)
     net = Column(Money, nullable=False)
+    tds = Column(Money, default=0, server_default="0", nullable=False)
     data = Column(JSON, nullable=False)  # the payslip exactly as it was issued
     run = relationship("PayrollRun", back_populates="payslips")
+
+
+class OneOffPayment(Base):
+    """A bonus or a recovery in one month. Paid out when the amount is above zero, taken off when below."""
+
+    __tablename__ = "one_off_payments"
+    __table_args__ = (Index("ix_one_off_company_month", "company_id", "year", "month"),)
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    company_id = Column(String(36), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    year = Column(Integer, nullable=False)
+    month = Column(Integer, nullable=False)
+    label = Column(String(100), nullable=False)
+    amount = Column(Money, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    employee = relationship("Employee")

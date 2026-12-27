@@ -26,7 +26,7 @@ New **Web Service**, Docker, root directory `backend`. Environment variables:
 | `ENVIRONMENT` | `production` |
 | `DATABASE_URL` | the Neon string |
 | `JWT_SECRET_KEY` | 32+ random characters (`python -c "import secrets;print(secrets.token_urlsafe(48))"`). The API refuses to start without a strong one. |
-| `DATA_ENCRYPTION_KEY` | Optional. Encrypts AI keys and two-step secrets in the database. When empty it follows `JWT_SECRET_KEY`. Changing either one makes the stored secrets unreadable: people set up two-step sign-in again and admins re-enter their AI key. |
+| `DATA_ENCRYPTION_KEY` | Optional. Encrypts AI keys, two-step secrets and everyone's bank and tax details in the database. Set it before the first real customer, keep a copy in a safe place, and never change it: bank and tax details would have to be entered again. When empty it follows `JWT_SECRET_KEY`. Changing either one makes the stored secrets unreadable: people set up two-step sign-in again and admins re-enter their AI key. |
 | `CORS_ORIGINS` | exactly your web origin, e.g. `https://rostra-web.vercel.app` (no `*`). With a separate console address, both, separated by a comma. |
 | `APP_BASE_URL` | the same web origin (used in emails, and for the page where people approve an assistant) |
 | `API_PUBLIC_URL` | Only with a custom domain for the API, e.g. `https://api.example.com`. Otherwise Render's own address is used. Assistants connect to it with `/mcp` at the end, so changing it means people connect them again. |

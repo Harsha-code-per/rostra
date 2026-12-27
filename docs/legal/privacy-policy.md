@@ -19,6 +19,7 @@ Rostra is run by [legal name, address] ("we"). This page says which personal dat
 | Employees | Name, work email, employee code, department, job title, joining date, last working day | To run the staff directory and accounts |
 | Employees, optional | Phone, home address, emergency contact, photo | So the employer can reach you |
 | Pay | Salary, tax deducted, provident fund, ESI and professional tax settings, payslips | To work out and show pay |
+| Bank and tax details | PAN, UAN, bank account number and IFSC, the state you work in. Stored encrypted, shown masked | To pay salaries and deduct tax |
 | Attendance | Check-in and check-out times, notes, corrections | To work out hours and pay |
 | Leave | Dates, type, the reason you give, decisions and comments | To decide on leave and keep balances |
 | Accounts | A one-way hash of your password, and if you use two-step sign-in an encrypted key and hashed recovery codes | To sign you in safely |

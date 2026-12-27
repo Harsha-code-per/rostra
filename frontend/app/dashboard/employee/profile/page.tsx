@@ -7,6 +7,7 @@ import type { Employee } from "@/lib/types";
 import { EmployeeEditDrawer } from "@/components/employees/EmployeeEditDrawer";
 import { ActivityList } from "@/components/activity/ActivityList";
 import { ConnectedApps } from "@/components/assistant/ConnectedApps";
+import { PayDetails } from "@/components/employees/PayDetails";
 import { TwoStepCard } from "@/components/shared/TwoStepCard";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -69,6 +70,12 @@ export default function EmployeeProfilePage() {
           </p>
         </section>
       </div>
+
+      <section aria-labelledby="paydetails" className="rounded-3xl p-6 bg-white border border-slate-200 shadow-sm">
+        <h2 id="paydetails" className="text-sm font-bold mb-4 pb-3 border-b border-slate-100">Bank and tax details</h2>
+        <PayDetails employeeId={employee.employeeId} canEdit={false} />
+        <p className="mt-4 text-sm text-slate-600">Something wrong or missing? Ask HR. You get a message whenever they change.</p>
+      </section>
 
       <TwoStepCard />
       <ConnectedApps />
