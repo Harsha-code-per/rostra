@@ -298,6 +298,10 @@ export class RostraApi {
     return mapCompany(await request(`/super-admin/companies/${id}/status`, { method: "PATCH", body: { status } }));
   }
 
+  static async updateCompany(id: string, data: { name: string; plan: CompanyTenant["plan"]; maxEmployees?: number }): Promise<CompanyTenant> {
+    return mapCompany(await request(`/super-admin/companies/${id}`, { method: "PATCH", body: data }));
+  }
+
   static async getInquiries(): Promise<CompanyInquiry[]> {
     return (await request<Json[]>("/super-admin/inquiries")).map(mapInquiry);
   }
@@ -500,8 +504,9 @@ export class RostraApi {
   }
 
   /** Company-wide for HR and admins, or only what concerns the signed-in person. */
-  static async getActivity(scope: "company" | "me", offset = 0): Promise<ActivityEvent[]> {
-    return request(`/activity${scope === "me" ? "/me" : ""}?limit=${ACTIVITY_PAGE}&offset=${offset}`);
+  static async getActivity(scope: ActivityScope, offset = 0): Promise<ActivityEvent[]> {
+    const path = { company: "/activity", me: "/activity/me", platform: "/super-admin/activity" }[scope];
+    return request(`${path}?limit=${ACTIVITY_PAGE}&offset=${offset}`);
   }
 
   // ---- notifications ----------------------------------------------------
@@ -542,4 +547,5 @@ export class RostraApi {
 }
 
 export const ACTIVITY_PAGE = 50;
+export type ActivityScope = "company" | "me" | "platform";
 export { SESSION_KEY };

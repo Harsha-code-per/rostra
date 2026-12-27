@@ -197,3 +197,38 @@ async def test_public_inquiry_and_super_admin_review(client: AsyncClient):
     )
     assert patch_res.status_code == 200
     assert patch_res.json()["status"] == "CONTACTED"
+
+
+@pytest.mark.asyncio
+async def test_platform_edits_a_workspace_and_sees_only_its_own_actions(client: AsyncClient):
+    login = await client.post("/api/v1/auth/login", json={"email": "owner@demo.example.com", "password": "RostraPlatform#2026"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    made = await client.post(
+        "/api/v1/super-admin/companies",
+        headers=headers,
+        json={"name": "Edit Me", "adminName": "Ed Itor", "adminEmail": "ed@editme.io", "plan": "Starter"},
+    )
+    company = made.json()["company"]
+    assert (company["employeeCount"], company["maxEmployees"]) == (1, 25)
+
+    url = f"/api/v1/super-admin/companies/{company['id']}"
+    res = await client.patch(url, headers=headers, json={"name": "Edited", "plan": "Growth"})
+    assert res.status_code == 200, res.text
+    edited = res.json()
+    assert (edited["name"], edited["plan"], edited["maxEmployees"], edited["adminName"]) == ("Edited", "Growth", 100, "Ed Itor")
+    assert (await client.patch(url, headers=headers, json={"name": "Edited", "plan": "Growth", "maxEmployees": 40})).json()["maxEmployees"] == 40
+    assert (await client.patch(f"{url}x", headers=headers, json={"name": "Edited", "plan": "Growth"})).status_code == 404
+
+    log = (await client.get("/api/v1/super-admin/activity?limit=200", headers=headers)).json()
+    assert {e["action"] for e in log} == {"workspace"}
+    mine = [e["summary"] for e in log if e["about"] == "Edited"]
+    assert mine == [
+        "changed the employee limit from 100 to 40",
+        "changed the company name from Edit Me to Edited, the plan from Starter to Growth, the employee limit from 25 to 100",
+        "created this workspace",
+    ]
+
+    admin = await client.post("/api/v1/auth/login", json={"email": "admin@demo.example.com", "password": "password123"})
+    as_admin = {"Authorization": f"Bearer {admin.json()['access_token']}"}
+    assert (await client.get("/api/v1/super-admin/activity", headers=as_admin)).status_code == 403
+    assert (await client.patch(url, headers=as_admin, json={"name": "Mine", "plan": "Enterprise"})).status_code == 403

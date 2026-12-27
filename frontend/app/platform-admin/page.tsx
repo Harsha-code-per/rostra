@@ -3,17 +3,67 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Building2, Copy, Inbox, LogOut, Plus } from "lucide-react";
+import { Building2, Copy, History, Inbox, LogOut, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { RostraApi } from "@/lib/api";
 import type { CompanyInquiry, CompanyTenant } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { ActivityList } from "@/components/activity/ActivityList";
 import { Dialog } from "@/components/shared/Dialog";
 import { Logo } from "@/components/shared/Logo";
 import { inputClass } from "@/components/shared/AuthShell";
 
 type Plan = CompanyTenant["plan"];
+/** What each plan includes, shown as the default limit. */
+const PLANS: Record<Plan, string> = { Starter: "25", Growth: "100", Enterprise: "Unlimited" };
 interface Prefill { name: string; adminName: string; adminEmail: string; plan: Plan; inquiryId?: string }
+
+const field = (id: string, label: string, el: React.ReactNode) => (
+  <div><label htmlFor={id} className="block text-sm font-semibold text-slate-800 mb-1.5">{label}</label>{el}</div>
+);
+const planOptions = Object.keys(PLANS).map((p) => <option key={p}>{p}</option>);
+
+function Buttons({ busy, onClose, label, busyLabel }: { busy: boolean; onClose: () => void; label: string; busyLabel: string }) {
+  return (
+    <div className="flex justify-end gap-2.5 mt-2">
+      <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>
+      <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">{busy ? busyLabel : label}</button>
+    </div>
+  );
+}
+
+function EditDialog({ company, onClose, onDone }: { company: CompanyTenant; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(company.name);
+  const [plan, setPlan] = useState<Plan>(company.plan);
+  const [max, setMax] = useState(company.maxEmployees && String(company.maxEmployees) !== PLANS[company.plan] ? String(company.maxEmployees) : "");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await RostraApi.updateCompany(company.id, { name, plan, maxEmployees: max ? Number(max) : undefined });
+      toast.success("Changes saved");
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the changes");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog title={`Edit ${company.name}`} description="The company's admin sees these changes in their change log." onClose={onClose} className="max-w-lg">
+      <form onSubmit={submit} className="flex flex-col gap-3.5">
+        {field("ed-name", "Company name", <input id="ed-name" required minLength={2} maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />)}
+        <div className="grid grid-cols-2 gap-3">
+          {field("ed-plan", "Plan", <select id="ed-plan" value={plan} onChange={(e) => setPlan(e.target.value as Plan)} className={inputClass}>{planOptions}</select>)}
+          {field("ed-max", "Employee limit", <input id="ed-max" type="number" min={1} placeholder={PLANS[plan]} value={max} onChange={(e) => setMax(e.target.value)} className={inputClass} />)}
+        </div>
+        <Buttons busy={busy} onClose={onClose} label="Save changes" busyLabel="Saving…" />
+      </form>
+    </Dialog>
+  );
+}
 
 function ProvisionDialog({ prefill, onClose, onDone }: { prefill: Prefill; onClose: () => void; onDone: (c: CompanyTenant, pass: string) => void }) {
   const [f, setF] = useState({ name: prefill.name, adminName: prefill.adminName, adminEmail: prefill.adminEmail, plan: prefill.plan, maxEmployees: "" });
@@ -34,10 +84,6 @@ function ProvisionDialog({ prefill, onClose, onDone }: { prefill: Prefill; onClo
     }
   };
 
-  const field = (id: string, label: string, el: React.ReactNode) => (
-    <div><label htmlFor={id} className="block text-sm font-semibold text-slate-800 mb-1.5">{label}</label>{el}</div>
-  );
-
   return (
     <Dialog title="Create a customer workspace" description="Creates the company and its first admin login." onClose={onClose} className="max-w-lg">
       <form onSubmit={submit} className="flex flex-col gap-3.5">
@@ -47,13 +93,10 @@ function ProvisionDialog({ prefill, onClose, onDone }: { prefill: Prefill; onClo
           {field("pv-email", "Admin email", <input id="pv-email" type="email" required value={f.adminEmail} onChange={set("adminEmail")} className={inputClass} />)}
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {field("pv-plan", "Plan", <select id="pv-plan" value={f.plan} onChange={set("plan")} className={inputClass}><option>Starter</option><option>Growth</option><option>Enterprise</option></select>)}
-          {field("pv-max", "Employee limit", <input id="pv-max" type="number" min={1} placeholder="Unlimited" value={f.maxEmployees} onChange={set("maxEmployees")} className={inputClass} />)}
+          {field("pv-plan", "Plan", <select id="pv-plan" value={f.plan} onChange={set("plan")} className={inputClass}>{planOptions}</select>)}
+          {field("pv-max", "Employee limit", <input id="pv-max" type="number" min={1} placeholder={PLANS[f.plan]} value={f.maxEmployees} onChange={set("maxEmployees")} className={inputClass} />)}
         </div>
-        <div className="flex justify-end gap-2.5 mt-2">
-          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>
-          <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">{busy ? "Creating…" : "Create workspace"}</button>
-        </div>
+        <Buttons busy={busy} onClose={onClose} label="Create workspace" busyLabel="Creating…" />
       </form>
     </Dialog>
   );
@@ -66,6 +109,9 @@ export default function PlatformAdminPage() {
   const [inquiries, setInquiries] = useState<CompanyInquiry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
+  const [editing, setEditing] = useState<CompanyTenant | null>(null);
+  const [search, setSearch] = useState("");
+  const [version, setVersion] = useState(0); // bumped after each change, so the history reloads
   const [created, setCreated] = useState<{ company: CompanyTenant; pass: string } | null>(null);
 
   useEffect(() => {
@@ -77,6 +123,7 @@ export default function PlatformAdminPage() {
       const [c, i] = await Promise.all([RostraApi.getCompanies(), RostraApi.getInquiries()]);
       setCompanies(c);
       setInquiries(i);
+      setVersion((v) => v + 1);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load the console");
@@ -112,7 +159,7 @@ export default function PlatformAdminPage() {
   const copy = async () => {
     if (!created) return;
     try {
-      await navigator.clipboard.writeText(`Workspace: ${created.company.name}\nEmail: ${created.company.adminEmail}\nTemporary password: ${created.pass}\nSign in: ${window.location.origin}/login`);
+      await navigator.clipboard.writeText(`Workspace: ${created.company.name}\nEmail: ${created.company.adminEmail}\nTemporary password: ${created.pass}\nSign in: ${process.env.NEXT_PUBLIC_SITE_URL || window.location.origin}/login`);
       toast.success("Copied to clipboard");
     } catch {
       toast.error("Copy failed. Select the text and copy it manually.");
@@ -121,6 +168,9 @@ export default function PlatformAdminPage() {
 
   if (isLoading || user?.role !== "SUPER_ADMIN") return <p role="status" className="p-8 text-sm text-slate-600">Loading…</p>;
 
+  const q = search.trim().toLowerCase();
+  const shown = companies?.filter((c) => [c.name, c.adminName, c.adminEmail].some((v) => v.toLowerCase().includes(q)));
+  const people = companies?.reduce((n, c) => n + c.employeeCount, 0);
   const open = inquiries.filter((i) => i.status !== "PROVISIONED");
   return (
     <div className="min-h-dvh bg-[#f4f5ff] text-slate-900">
@@ -133,7 +183,7 @@ export default function PlatformAdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold font-heading">Customers</h1>
-            <p className="text-sm text-slate-600">{companies ? `${companies.length} workspaces, ${open.length} open inquiries` : "Loading…"}</p>
+            <p className="text-sm text-slate-600">{companies ? `${companies.length} workspaces, ${people} employees, ${open.length} open inquiries` : "Loading…"}</p>
           </div>
           <button onClick={() => setPrefill({ name: "", adminName: "", adminEmail: "", plan: "Growth" })} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600"><Plus className="w-4 h-4" aria-hidden="true" /> New workspace</button>
         </div>
@@ -141,9 +191,12 @@ export default function PlatformAdminPage() {
         {error && <p role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-800">{error}</p>}
 
         <section aria-labelledby="companies" className="rounded-3xl bg-white border border-slate-200 overflow-x-auto">
-          <h2 id="companies" className="px-6 pt-5 pb-3 text-sm font-bold flex items-center gap-2"><Building2 className="w-4 h-4 text-cyan-700" aria-hidden="true" /> Workspaces</h2>
-          {companies && companies.length === 0 ? (
-            <p className="p-8 text-center text-sm text-slate-600">No workspaces yet. Create one from an inquiry or with the button above.</p>
+          <div className="px-6 pt-5 pb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="companies" className="text-sm font-bold flex items-center gap-2"><Building2 className="w-4 h-4 text-cyan-700" aria-hidden="true" /> Workspaces</h2>
+            <input type="search" aria-label="Search workspaces" placeholder="Search by company or admin" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputClass} sm:max-w-xs`} />
+          </div>
+          {shown?.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-600">{q ? "No workspace matches your search." : "No workspaces yet. Create one from an inquiry or with the button above."}</p>
           ) : (
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Customer workspaces</caption>
@@ -156,14 +209,14 @@ export default function PlatformAdminPage() {
                 <th scope="col" className="py-3 px-6 text-right font-semibold"><span className="sr-only">Actions</span></th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {companies?.map((c) => (
+                {shown?.map((c) => (
                   <tr key={c.id}>
                     <td className="py-3.5 px-6"><span className="font-bold block">{c.name}</span><span className="text-xs text-slate-600">Since {c.createdAt ? formatDate(c.createdAt) : "—"}</span></td>
                     <td className="py-3.5"><span className="block">{c.adminName}</span><span className="text-xs text-slate-600">{c.adminEmail}</span></td>
                     <td className="py-3.5">{c.plan}</td>
                     <td className="py-3.5 font-mono">{c.employeeCount}{c.maxEmployees ? ` / ${c.maxEmployees}` : ""}</td>
                     <td className="py-3.5"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-rose-50 text-rose-800 border-rose-300"}`}>{c.status.replace("_", " ")}</span></td>
-                    <td className="py-3.5 px-6 text-right"><button onClick={() => toggle(c)} aria-label={`${c.status === "SUSPENDED" ? "Reactivate" : "Suspend"} ${c.name}`} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">{c.status === "SUSPENDED" ? "Reactivate" : "Suspend"}</button></td>
+                    <td className="py-3.5 px-6 text-right whitespace-nowrap"><button onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`} className="mr-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">Edit</button><button onClick={() => toggle(c)} aria-label={`${c.status === "SUSPENDED" ? "Reactivate" : "Suspend"} ${c.name}`} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">{c.status === "SUSPENDED" ? "Reactivate" : "Suspend"}</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -193,8 +246,15 @@ export default function PlatformAdminPage() {
             </ul>
           )}
         </section>
+
+        <section aria-labelledby="history" className="rounded-3xl bg-white border border-slate-200 p-6">
+          <h2 id="history" className="text-sm font-bold flex items-center gap-2 mb-1"><History className="w-4 h-4 text-cyan-700" aria-hidden="true" /> What Rostra staff changed</h2>
+          <p className="text-sm text-slate-600 mb-2">You can&rsquo;t see what happens inside a workspace. That stays with the company.</p>
+          <ActivityList key={version} scope="platform" />
+        </section>
       </main>
 
+      {editing && <EditDialog company={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {prefill && <ProvisionDialog prefill={prefill} onClose={() => setPrefill(null)} onDone={(company, pass) => { setPrefill(null); setCreated({ company, pass }); load(); }} />}
       {created && (
         <Dialog title="Workspace ready" description="Send these details to the admin. The password is shown once." onClose={() => setCreated(null)}>

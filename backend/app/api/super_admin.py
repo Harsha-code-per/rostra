@@ -1,22 +1,26 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.core.permissions import require_roles
 from app.models.profile import Profile
+from app.schemas.company import AuditEventOut
 from app.schemas.super_admin import (
     CompanyTenantOut,
     CompanyProvisionRequest,
     CompanyProvisionResponse,
     CompanyStatusUpdateRequest,
+    CompanyUpdateRequest,
     InquiryOut,
     InquiryStatusUpdate,
 )
 from app.services.super_admin_service import (
     provision_new_tenant,
     list_all_tenants,
+    update_tenant,
     update_tenant_status,
+    list_platform_activity,
     list_inquiries,
     update_inquiry_status,
 )
@@ -26,7 +30,6 @@ router = APIRouter(tags=["Super Admin Platform Console"])
 
 # Companies Management
 @router.get("/super-admin/companies", response_model=List[CompanyTenantOut])
-@router.get("/companies", response_model=List[CompanyTenantOut])
 async def get_all_companies(
     current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
     db: AsyncSession = Depends(get_db),
@@ -35,7 +38,6 @@ async def get_all_companies(
 
 
 @router.post("/super-admin/companies", response_model=CompanyProvisionResponse, status_code=status.HTTP_201_CREATED)
-@router.post("/companies", response_model=CompanyProvisionResponse, status_code=status.HTTP_201_CREATED)
 async def provision_company(
     req: CompanyProvisionRequest,
     current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
@@ -55,7 +57,6 @@ async def provision_company(
 
 
 @router.patch("/super-admin/companies/{company_id}/status", response_model=CompanyTenantOut)
-@router.patch("/companies/{company_id}/status", response_model=CompanyTenantOut)
 async def change_company_status(
     company_id: str,
     req: CompanyStatusUpdateRequest,
@@ -71,9 +72,31 @@ async def change_company_status(
         )
 
 
+@router.patch("/super-admin/companies/{company_id}", response_model=CompanyTenantOut)
+async def change_company(
+    company_id: str,
+    req: CompanyUpdateRequest,
+    current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await update_tenant(db, company_id, req, current_user)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.get("/super-admin/activity", response_model=List[AuditEventOut])
+async def platform_activity(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
+    db: AsyncSession = Depends(get_db),
+):
+    return await list_platform_activity(db, limit, offset)
+
+
 # Inquiries Management for Super Admin
 @router.get("/super-admin/inquiries", response_model=List[InquiryOut])
-@router.get("/inquiries", response_model=List[InquiryOut])
 async def get_all_inquiries(
     current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
     db: AsyncSession = Depends(get_db),
@@ -82,7 +105,6 @@ async def get_all_inquiries(
 
 
 @router.patch("/super-admin/inquiries/{inquiry_id}/status", response_model=InquiryOut)
-@router.patch("/inquiries/{inquiry_id}/status", response_model=InquiryOut)
 async def update_inquiry(
     inquiry_id: str,
     req: InquiryStatusUpdate,
