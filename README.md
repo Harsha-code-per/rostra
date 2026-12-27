@@ -50,7 +50,7 @@ flowchart LR
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Web | Next.js 16 (App Router), React 19, Tailwind 4, three.js | One typed API client; recharts and jsPDF are lazy-loaded |
+| Web | Next.js 16 (App Router), React 19, Tailwind 4, WebGL film | One typed API client; recharts and jsPDF are lazy-loaded |
 | API | FastAPI, async SQLAlchemy 2, Pydantic 2 | Routers under `/api/v1`, services hold business logic |
 | Database | PostgreSQL 16+ (Neon in production), Alembic | Migrations are idempotent and verified on a real Postgres in CI |
 | Auth | JWT (HS256), bcrypt | Sessions are invalidated on password change |
@@ -196,7 +196,7 @@ backend/
   alembic         migrations (head 0006)  tests          pytest suite
 frontend/
   app             pages (App Router)      lib/api.ts     the only module that calls the API
-  components      UI and landing scene    e2e            Playwright + axe tests
+  components      UI and landing film     e2e            Playwright + axe tests
 docs/             deployment guide
 .github/          CI workflow
 ```
