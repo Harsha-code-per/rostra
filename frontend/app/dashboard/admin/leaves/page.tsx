@@ -38,7 +38,7 @@ export default function AdminLeavesPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold font-heading text-slate-900">Leave Approvals & Scheduling</h1>
           <p className="text-xs text-slate-600">
-            Review time-off applications, prevent department coverage conflicts, and enforce quotas.
+            Approve or decline time off. Rostra checks balances and overlaps for you.
           </p>
         </div>
 
@@ -144,6 +144,7 @@ export default function AdminLeavesPage() {
                 <th className="pb-3 font-semibold">Decision</th>
                 <th className="pb-3 font-semibold">HR Comments</th>
                 <th className="pb-3 font-semibold">Reviewer</th>
+                <th className="pb-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -160,7 +161,9 @@ export default function AdminLeavesPage() {
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                         req.status === "APPROVED"
                           ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-rose-50 text-rose-700 border border-rose-200"
+                          : req.status === "CANCELLED"
+                            ? "bg-slate-100 text-slate-700 border border-slate-300"
+                            : "bg-rose-50 text-rose-700 border border-rose-200"
                       }`}
                     >
                       {req.status}
@@ -168,6 +171,7 @@ export default function AdminLeavesPage() {
                   </td>
                   <td className="py-3.5 text-slate-600 italic max-w-xs truncate">{req.hrComments || "—"}</td>
                   <td className="py-3.5 text-slate-600">{req.reviewedBy || "—"}</td>
+                  <td className="py-3.5 text-right"><button onClick={() => setActiveRequest(req)} aria-label={`Details of ${req.employeeName}’s leave from ${formatDate(req.startDate)}`} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-600">Details</button></td>
                 </tr>
               ))}
             </tbody>

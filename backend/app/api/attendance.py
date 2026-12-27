@@ -1,14 +1,13 @@
 from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.employees import find_employee
 from app.database import get_db
 from app.core.permissions import get_current_user, require_roles
 from app.models.profile import Profile
 from app.models.attendance import AttendanceStatus
-from app.models.employee import Employee
 from app.schemas.attendance import (
     CheckInRequest,
     CheckOutRequest,
@@ -99,6 +98,7 @@ async def override_employee_attendance(
 ):
     return await override_attendance(
         db,
+        current_user,
         current_user.company_id,
         req.employee_id,
         req.work_date,
@@ -116,19 +116,7 @@ async def get_employee_attendance(
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # Lookup employee within caller's company
-    stmt = select(Employee).where(
-        Employee.company_id == current_user.company_id,
-        or_(Employee.id == id_or_emp_id, Employee.employee_id == id_or_emp_id),
-    )
-    res = await db.execute(stmt)
-    emp = res.scalar_one_or_none()
-
-    if not emp:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Employee {id_or_emp_id} not found in this company",
-        )
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
 
     user_role = str(current_user.role.value if hasattr(current_user.role, "value") else current_user.role)
     is_admin_or_hr = user_role in ["ADMIN", "HR"]

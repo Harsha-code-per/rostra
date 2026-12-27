@@ -52,13 +52,15 @@ test("employee checks in, then asks for leave", async ({ page }) => {
 
   await page.getByRole("button", { name: "Apply for leave" }).click();
   const dialog = page.getByRole("dialog");
-  const start = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
-  const end = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
-  await dialog.getByLabel("From").fill(start);
-  await dialog.getByLabel("To").fill(end);
+  const monday = new Date(Date.now() + 14 * 86_400_000);
+  monday.setUTCDate(monday.getUTCDate() + ((8 - monday.getUTCDay()) % 7));
+  const day = (n: number) => new Date(monday.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  await dialog.getByLabel("From").fill(day(0));
+  await dialog.getByLabel("To").fill(day(7)); // Monday to Monday: six working days, or fewer with holidays
   await dialog.getByLabel("Reason").fill("E2E family event");
   await dialog.getByRole("button", { name: "Send request" }).click();
   await expect(page.getByText("Leave request sent to HR")).toBeVisible();
+  await expect(page.getByText("6 working days")).toBeVisible();
 });
 
 test("admin approves it and the employee sees the decision", async ({ page }) => {
@@ -75,6 +77,63 @@ test("admin approves it and the employee sees the decision", async ({ page }) =>
   await expect(page.getByRole("cell", { name: "APPROVED" })).toBeVisible();
 });
 
+test("employee cancels the leave and gets the days back", async ({ page }) => {
+  await signIn(page, { email: newbie.email, password: "Brand#NewPass9" });
+  await page.goto("/dashboard/employee/leaves");
+  await page.getByRole("button", { name: /^Cancel leave from/ }).click();
+  await expect(page.getByRole("cell", { name: "CANCELLED" })).toBeVisible();
+  await expect(page.getByText("0 used this year").first()).toBeVisible();
+});
+
+test("admin sets a salary, closes the month, and the employee gets a final payslip", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/dashboard/admin/payroll");
+  await expect(page.getByText(`${newbie.first} ${newbie.last} has no salary set`)).toBeVisible();
+  await page.getByRole("button", { name: `Edit salary for ${newbie.first} ${newbie.last}` }).click();
+  const salary = page.getByRole("dialog", { name: "Salary" });
+  await salary.getByLabel(/Monthly gross wage/).fill("60000");
+  await expect(salary.getByText("₹56,800")).toBeVisible(); // less PF 3,000 and Karnataka professional tax 200, unless it is February
+  await salary.getByRole("button", { name: "Save salary" }).click();
+  await expect(page.getByText(/^Salary saved for/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Close month" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close month" }).click();
+  await expect(page.getByText(/cannot alter these payslips/)).toBeVisible();
+  await expectNoA11yViolations(page);
+
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, { email: newbie.email, password: "Brand#NewPass9" });
+  await page.goto("/dashboard/employee/payroll");
+  await expect(page.getByText(/^Final\. HR closed this month/)).toBeVisible();
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  expect((await file).suggestedFilename()).toMatch(/^Payslip_E2E-.*\.pdf$/);
+
+  await page.goto("/dashboard/employee/profile");
+  await expect(page.getByText(/set the monthly wage to ₹60,000/)).toBeVisible();
+
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, ADMIN);
+  await page.goto("/dashboard/admin/payroll");
+  await page.getByRole("button", { name: "Reopen month" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reopen month" }).click();
+  await expect(page.getByRole("button", { name: "Close month" })).toBeEnabled();
+});
+
+test("admin adds a holiday and the change log records it", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/dashboard/admin/settings");
+  const name = `Festival ${stamp}`;
+  await page.getByLabel("Date", { exact: true }).fill("2031-01-26");
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Add holiday" }).click();
+  await expect(page.getByText(name)).toBeVisible();
+  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(page.getByText(name)).toHaveCount(0);
+  await page.goto("/dashboard/admin/activity");
+  await expect(page.getByText(`added the holiday ${name}`)).toBeVisible();
+});
+
 test("employees cannot open the admin area", async ({ page }) => {
   await signIn(page, EMPLOYEE);
   await expect(page).toHaveURL(/dashboard\/employee/);
@@ -84,7 +143,7 @@ test("employees cannot open the admin area", async ({ page }) => {
 
 test("signed-in pages pass axe", async ({ page }) => {
   await signIn(page, ADMIN);
-  for (const path of ["/dashboard/admin", "/dashboard/admin/employees", "/dashboard/admin/attendance", "/dashboard/admin/leaves", "/dashboard/admin/payroll", "/dashboard/admin/analytics"]) {
+  for (const path of ["/dashboard/admin", "/dashboard/admin/employees", "/dashboard/admin/attendance", "/dashboard/admin/leaves", "/dashboard/admin/payroll", "/dashboard/admin/analytics", "/dashboard/admin/activity", "/dashboard/admin/settings"]) {
     await page.goto(path);
     await expect(page.locator("main h1").first()).toBeVisible();
     await expect(page.getByText(/Loading|Calculating/)).toHaveCount(0, { timeout: 20_000 });

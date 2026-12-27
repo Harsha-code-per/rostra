@@ -2,7 +2,7 @@ export type Role = "SUPER_ADMIN" | "ADMIN" | "HR" | "EMPLOYEE";
 export type EmployeeStatus = "ACTIVE" | "ON_LEAVE" | "TERMINATED";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "HALF_DAY" | "ON_LEAVE";
 export type LeaveType = "PAID" | "SICK" | "CASUAL" | "UNPAID";
-export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
 export interface EmergencyContact {
   name: string;
@@ -26,6 +26,10 @@ export interface Employee {
   address: string;
   emergencyContact: EmergencyContact;
   wage: number;
+  tds: number;
+  lastWorkingDay: string | null;
+  pfMember: boolean;
+  ptExempt: boolean;
 }
 
 export interface AttendanceRecord {
@@ -62,6 +66,7 @@ export interface LeaveRequest {
 export interface LeaveBalance {
   allocated: number;
   used: number;
+  pending: number;
   remaining: number;
 }
 
@@ -113,3 +118,94 @@ export interface UserSession {
   companyName?: string;
 }
 
+
+export interface PayLine {
+  key: string;
+  label: string;
+  amount: number;
+  why: string;
+}
+
+export interface PayBreakdown {
+  wage: number;
+  earnings: PayLine[];
+  deductions: PayLine[];
+  employer: PayLine[];
+  grossSalary: number;
+  totalDeductions: number;
+  netSalary: number;
+}
+
+export interface Payslip extends PayBreakdown {
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  designation: string;
+  joiningDate: string;
+  companyName: string;
+  companyAddress: string | null;
+  month: number;
+  year: number;
+  /** An estimate follows attendance until HR closes the month. A final payslip never changes. */
+  status: "ESTIMATE" | "FINAL";
+  finalizedAt: string | null;
+  attendanceSummary: {
+    daysInMonth: number;
+    employedDays: number;
+    workingDays: number;
+    presentDays: number;
+    paidLeaveDays: number;
+    lossOfPayDays: number;
+    unrecordedDays: number;
+    openDays: number;
+    paidDays: number;
+  };
+}
+
+export interface PayrollCheck {
+  text: string;
+  blocking: boolean;
+  employeeId: string | null;
+  employeeName: string | null;
+}
+
+export interface PayrollRegister {
+  year: number;
+  month: number;
+  status: "OPEN" | "FINAL";
+  finalizedBy: string | null;
+  finalizedAt: string | null;
+  payslips: Payslip[];
+  checks: PayrollCheck[];
+}
+
+export interface Holiday {
+  id: string;
+  day: string;
+  name: string;
+}
+
+export interface CompanySettings {
+  name: string;
+  registeredAddress: string | null;
+  state: string | null;
+  workWeek: "MON_FRI" | "MON_SAT" | "ALT_SAT";
+  pfEnabled: boolean;
+  pfCapped: boolean;
+  esiEnabled: boolean;
+  leaveDays: Record<"PAID" | "SICK" | "CASUAL", number>;
+}
+
+export interface CompanySettingsView extends CompanySettings {
+  holidays: Holiday[];
+  states: { code: string; name: string; professionalTax: "calculated" | "none" | "unsupported" }[];
+}
+
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  summary: string;
+  about: string | null;
+}

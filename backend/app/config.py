@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours
     RESET_TOKEN_EXPIRE_MINUTES: int = 60
+    TEMP_PASSWORD_EXPIRE_DAYS: int = 7
 
     # First platform owner, created at startup if no SUPER_ADMIN exists (production bootstrap)
     SUPER_ADMIN_EMAIL: str = ""

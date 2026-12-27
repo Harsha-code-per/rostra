@@ -42,7 +42,7 @@ async def provision_company(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        company_out, temp_password = await provision_new_tenant(db, req)
+        company_out, temp_password = await provision_new_tenant(db, req, current_user)
         return CompanyProvisionResponse(
             company=company_out,
             temporaryPassword=temp_password,
@@ -63,7 +63,7 @@ async def change_company_status(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await update_tenant_status(db, company_id, req.status)
+        return await update_tenant_status(db, company_id, req.status, current_user)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

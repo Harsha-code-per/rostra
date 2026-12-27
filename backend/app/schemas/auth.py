@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional
 from pydantic import BaseModel, EmailStr, ConfigDict, Field
 from app.models.profile import UserRole
@@ -33,7 +34,8 @@ class RegisterRequest(BaseModel):
     designation: Optional[str] = "Staff"
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
-    wage: Optional[float] = Field(default=60000.0, gt=0, le=100_000_000)
+    wage: Optional[float] = Field(default=None, gt=0, le=100_000_000)
+    joining_date: Optional[date] = None
 
 
 

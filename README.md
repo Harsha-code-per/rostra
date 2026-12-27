@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-60%20passing-3b3bf2" />
-  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-37%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-97%20passing-3b3bf2" />
+  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-40%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
 </p>
@@ -25,7 +25,8 @@ Every HR team has the same Monday: a sheet for attendance, a chat thread for lea
 
 Rostra puts all three on one record. A check-in, an approved leave day and a payslip all come from the same data, so there is nothing to reconcile.
 
-- **Built for Indian payroll first.** Basic, HRA, Provident Fund and Professional Tax are calculated from the wage and the days actually worked.
+- **Built for Indian payroll first.** Provident fund with its dated ceiling, ESI, and professional tax by state, worked out from the days actually worked.
+- **It shows its working.** Every payslip line says why it is that amount, and every person can see who opened or changed their record.
 - **Multi-tenant from day one.** Companies are isolated workspaces with their own admins, HR staff and employees. A platform console provisions and suspends them.
 - **Honest about what it does.** Rostra calculates payroll and exports it. It does not move money.
 
@@ -33,8 +34,8 @@ Rostra puts all three on one record. A check-in, an approved leave day and a pay
 
 | For | Capabilities |
 |---|---|
-| **Employees** | One-tap check-in and out with a live timer, attendance history and monthly summary, leave balances and requests, payslips by month with PDF download, profile and emergency contact |
-| **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory and onboarding with one-time passwords, salary structure editor, payroll register with CSV export, analytics |
+| **Employees** | One-tap check-in and out with a live timer, attendance history and monthly summary, leave balances and requests, payslips by month with a reason for every line and PDF download, profile, and a list of who opened or changed their record |
+| **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory and onboarding with one-time passwords, salaries with a start month, payroll checks and month close, register with CSV export, company settings and holidays, change log, analytics |
 | **Platform owner** | Create customer workspaces with a plan and employee limit, suspend or reactivate a workspace (everyone in it is locked out immediately), triage website inquiries |
 
 ## Architecture
@@ -63,7 +64,9 @@ flowchart LR
 - **Private details stay private.** Colleagues see a directory entry only. Pay, phone, home address and emergency contact are returned to the person, HR and admins.
 - **Leavers are locked out.** Marking someone as terminated ends their open session and blocks sign-in. HR can do this for employees, admins for HR and employees.
 - **Workspace kill switch.** Suspending a company rejects its existing tokens and new sign-ins.
-- **Passwords.** Hashed with bcrypt off the event loop. Reset links use hashed, single-use, expiring tokens. New staff get strong one-time passwords and must change them at first sign-in.
+- **Passwords.** Hashed with bcrypt off the event loop. Reset links use hashed, single-use, expiring tokens. A one-time password opens nothing but the change-password form and expires after 7 days.
+- **Change log.** Changes to people, pay, leave, attendance and settings are saved in the same transaction as the change itself. Opening private details is logged once a day per viewer. There is no API to edit or delete an entry.
+- **Closed months.** Closing payroll stores the payslips. Attendance, leave and pay for that month are then refused until an admin reopens it.
 - **Abuse protection.** Sign-in, forgot-password, reset and the public inquiry form are rate limited.
 - **Safe production defaults.** In production the API refuses to start with a weak `JWT_SECRET_KEY` or a wildcard CORS origin, seeds no demo data, and serves no API docs.
 - **Validated input.** Emails, enums, wage ranges, password length and leave length are validated server-side. The client never decides leave duration.
@@ -76,9 +79,9 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 60 pytest tests (security regressions, tenant isolation, payroll maths, migrations), ruff clean |
+| Backend | 97 pytest tests (security regressions, tenant isolation, payroll rules, month close, leave, change log, migrations), run on Postgres in CI, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
-| End-to-end | 37 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval, suspension lockout, role guards |
+| End-to-end | 40 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
 | CI | GitHub Actions runs all of the above, and applies migrations to a Postgres service container |
 
@@ -146,28 +149,25 @@ All routes live under `/api/v1`. Every route except sign-in, password reset and 
 | Auth | `POST /auth/login`, `/auth/change-password`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/register`, `GET /auth/me` |
 | Employees | `GET /employees`, `GET/PUT /employees/{id}`, `GET /employees/me` |
 | Attendance | `POST /attendance/check-in`, `/attendance/check-out`, `GET /attendance/me`, `GET /attendance?date=`, `PUT /attendance/override` |
-| Leave | `POST /leaves`, `GET /leaves`, `GET /leaves/me`, `PATCH /leaves/{id}/approve`, `/reject` |
-| Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary` |
+| Leave | `POST /leaves`, `GET /leaves`, `GET /leaves/me`, `PATCH /leaves/{id}/approve`, `/reject`, `/cancel` |
+| Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary`, `GET /payroll/register?year=&month=`, `POST /payroll/runs`, `DELETE /payroll/runs/{year}/{month}` |
+| Company | `GET/PUT /company/settings`, `GET/POST /company/holidays`, `DELETE /company/holidays/{day}`, `GET /activity`, `GET /activity/me` |
 | Analytics | `GET /analytics/dashboard` |
 | Platform | `GET/POST /super-admin/companies`, `PATCH /super-admin/companies/{id}/status`, `GET /super-admin/inquiries` |
 | Public | `POST /inquiries`, `GET /health` |
 
 ## Payroll rules
 
-For a monthly gross wage `W`:
+The rules live in [`statutory.py`](backend/app/core/statutory.py) (rates, ceilings and slabs) and [`payroll_service.py`](backend/app/services/payroll_service.py). They were checked against published guidance in December 2026. **Have an accountant confirm them before the first real payroll.**
 
-| Component | Rule |
+| Item | Rule |
 |---|---|
-| Basic | 50% of `W` |
-| HRA | 50% of Basic |
-| Performance bonus, LTA | 8.33% of Basic each |
-| Standard allowance | Up to ₹4,167, reduced for very low wages so components always sum to `W` |
-| Fixed allowance | The balancing amount |
-| Provident fund | 12% of Basic |
-| Professional tax | ₹200 flat |
-| Net pay | Gross minus deductions, prorated by payable days (present days plus approved paid leave) |
-
-State-specific professional tax slabs are not modelled yet (see the roadmap).
+| Paid days | Calendar days. Weekly offs, holidays and approved paid leave are paid; a working day with no attendance or leave is not. A month with only unpaid days pays nothing, weekends included |
+| Earnings | Basic 50% of the wage, HRA 50% of basic, bonus and LTA 8.33% of basic each, standard allowance up to ₹4,167, the rest as fixed allowance. They always add up to the wage |
+| Provident fund | 12% of pay without HRA, up to ₹25,000 (₹15,000 before 17 September 2026). The company pays the same plus 1% for insurance and admin |
+| ESI | 0.75% and 3.25% of pay without HRA, for people at or below ₹21,000, kept until the April to September or October to March period ends |
+| Professional tax | By the company's state: AP, AS, GJ, KA, KL, MH, MP, TN, TS and WB. Other states that charge it are flagged and nothing is deducted |
+| Income tax | A monthly figure HR enters. Rostra does not work it out yet |
 
 ## Deployment
 
@@ -186,9 +186,9 @@ Status of the product, not a promise of dates.
 **Next**
 - Billing and plans (the data model already carries a plan and an employee limit)
 - Authenticated sending domain (SPF and DKIM), so mail stops landing in spam
-- State-wise professional tax, TDS and Form 16 support
-- Audit log for sensitive changes (wage, role, status)
-- Shift schedules, holidays and approval chains
+- Income tax (TDS) calculation and Form 16; professional tax for the remaining states
+- One-off bonuses and deductions, half-day leave, leave carried into the next year
+- Shift schedules and approval chains
 - Move the web app to a host that permits commercial use on its free tier, and a custom domain
 
 ## Repository layout
@@ -197,7 +197,7 @@ Status of the product, not a promise of dates.
 backend/
   app/api         HTTP routes             app/services   business logic
   app/models      SQLAlchemy models       app/core       auth, permissions, rate limits
-  alembic         migrations (head 0006)  tests          pytest suite
+  alembic         migrations (head 0007)  tests          pytest suite
 frontend/
   app             pages (App Router)      lib/api.ts     the only module that calls the API
   components      UI and landing film     e2e            Playwright + axe tests

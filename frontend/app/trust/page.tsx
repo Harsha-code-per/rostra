@@ -53,9 +53,17 @@ export default function TrustPage() {
           </section>
 
           <section>
+            <h2>Can I see who looked at my record?</h2>
+            <div>
+              <p>Yes. When HR or an admin opens your payslip, or changes your pay, role or details, Rostra writes down who did it and when. You see those entries on your own profile, and nobody can edit them in Rostra.</p>
+              <p>Once HR closes a month, its payslips stop changing. Only an admin can reopen the month, and that is written down too.</p>
+            </div>
+          </section>
+
+          <section>
             <h2>What happens when someone leaves?</h2>
             <div>
-              <p>HR marks them as terminated. Their open session stops working and they can’t sign in again. Their records stay with you.</p>
+              <p>HR sets their last working day. Their open session stops working and they can’t sign in again. Their records stay with you.</p>
               <p>HR can do this for employees. Only an admin can do it for HR.</p>
             </div>
           </section>
@@ -65,7 +73,7 @@ export default function TrustPage() {
             <div>
               <ul>
                 <li>We store a one-way bcrypt hash of each password, never the password itself.</li>
-                <li>New people get a one-time password and are asked to choose their own when they first sign in.</li>
+                <li>New people get a one-time password and can do nothing with it except choose their own. It stops working after 7 days.</li>
                 <li>Changing a password ends every session that was already open.</li>
                 <li>Sessions end after 24 hours. Password reset links work once, for an hour.</li>
                 <li>Repeated sign-in attempts are slowed down.</li>
@@ -77,7 +85,7 @@ export default function TrustPage() {
           <section>
             <h2>What don’t you have yet?</h2>
             <div>
-              <p>Two-step sign-in, a log of who changed what, and outside certification such as ISO 27001. If your company needs one of these, tell us before you sign up.</p>
+              <p>Two-step sign-in, and outside certification such as ISO 27001. If your company needs either of these, tell us before you sign up.</p>
             </div>
           </section>
         </div>

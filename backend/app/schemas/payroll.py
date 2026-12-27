@@ -1,78 +1,76 @@
-from datetime import date
+from datetime import date, datetime
+from typing import List, Literal, Optional
+
 from pydantic import BaseModel, Field
 
 
-class EarningsBreakdown(BaseModel):
-    basic: float
-    hra: float
-    standard_allowance: float
-    performance_bonus: float
-    lta: float
-    fixed_allowance: float
+class PayLine(BaseModel):
+    key: str
+    label: str
+    amount: float
+    why: str
 
 
-class DeductionsBreakdown(BaseModel):
-    pf: float
-    professional_tax: float
+class PayBreakdown(BaseModel):
+    wage: float
+    earnings: List[PayLine]
+    deductions: List[PayLine]
+    employer: List[PayLine]
+    gross_salary: float
+    total_deductions: float
+    net_salary: float
 
 
-class AttendancePayrollSummary(BaseModel):
-    total_working_days: int = 22
-    payable_days: float = 22.0
-    unpaid_days: float = 0.0
-    effective_net_payout: float = 0.0
-    present_days: float = 0.0
-    paid_leave_days: float = 0.0
-    month: int = 0
-    year: int = 0
+class DaysSummary(BaseModel):
+    days_in_month: int
+    employed_days: int
+    working_days: int
+    present_days: float
+    paid_leave_days: float
+    loss_of_pay_days: float
+    unrecorded_days: int
+    open_days: int = 0
+    paid_days: float
 
 
-class SalaryBreakdownOut(BaseModel):
+class PayslipOut(PayBreakdown):
     employee_id: str
     employee_name: str
     department: str
     designation: str
-    effective_from: date
-    wage: float
-    earnings: EarningsBreakdown
-    deductions: DeductionsBreakdown
-    gross_salary: float
-    total_deductions: float
-    net_salary: float
-    attendance_summary: AttendancePayrollSummary
+    joining_date: date
+    company_name: str
+    company_address: Optional[str] = None
+    month: int
+    year: int
+    status: Literal["ESTIMATE", "FINAL"]
+    finalized_at: Optional[datetime] = None
+    attendance_summary: DaysSummary
+
+
+class PayrollCheck(BaseModel):
+    text: str
+    blocking: bool = False
+    employee_id: Optional[str] = None
+    employee_name: Optional[str] = None
+
+
+class PayrollRegisterOut(BaseModel):
+    year: int
+    month: int
+    status: Literal["OPEN", "FINAL"]
+    finalized_by: Optional[str] = None
+    finalized_at: Optional[datetime] = None
+    payslips: List[PayslipOut]
+    checks: List[PayrollCheck]
+
+
+class PayrollMonth(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
 
 
 class WageUpdateRequest(BaseModel):
     wage: float = Field(gt=0, le=100_000_000)
-
-
-class SalaryRecalculationResponse(BaseModel):
-    message: str = "Salary structure successfully recalculated and saved"
-    employee_id: str
-    wage: float
-    basic: float
-    hra: float
-    standard_allowance: float
-    performance_bonus: float
-    lta: float
-    fixed_allowance: float
-    pf: float
-    professional_tax: float
-    gross_salary: float
-    total_deductions: float
-    net_salary: float
-
-
-class SalaryComponents(BaseModel):
-    wage: float
-    basic: float
-    hra: float
-    standard_allowance: float
-    performance_bonus: float
-    lta: float
-    fixed_allowance: float
-    pf: float
-    professional_tax: float
-    gross_salary: float
-    total_deductions: float
-    net_salary: float
+    tds: Optional[float] = Field(default=None, ge=0, le=100_000_000)
+    effective_from: Optional[date] = None

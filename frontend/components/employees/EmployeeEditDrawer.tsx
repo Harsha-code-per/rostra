@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
-import type { Employee, EmployeeStatus } from "@/lib/types";
+import type { Employee } from "@/lib/types";
+import { todayInIndia } from "@/lib/utils";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog } from "@/components/shared/Dialog";
@@ -31,13 +32,17 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
     address: employee.address,
     department: employee.department,
     designation: employee.designation,
-    status: employee.status as EmployeeStatus,
+    joiningDate: employee.joiningDate,
+    ended: employee.status === "TERMINATED",
+    lastWorkingDay: employee.lastWorkingDay ?? todayInIndia(),
+    pfMember: employee.pfMember,
+    ptExempt: employee.ptExempt,
     ecName: employee.emergencyContact?.name ?? "",
     ecRel: employee.emergencyContact?.relationship ?? "",
     ecPhone: employee.emergencyContact?.phone ?? "",
   });
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((p) => ({ ...p, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +52,17 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
         phone: f.phone,
         address: f.address,
         emergencyContact: { name: f.ecName, relationship: f.ecRel, phone: f.ecPhone },
-        ...(isStaff ? { department: f.department, designation: f.designation, status: f.status } : {}),
+        ...(isStaff
+          ? {
+              department: f.department,
+              designation: f.designation,
+              joiningDate: f.joiningDate,
+              pfMember: f.pfMember,
+              ptExempt: f.ptExempt,
+              status: f.ended ? "TERMINATED" : "ACTIVE",
+              ...(f.ended ? { lastWorkingDay: f.lastWorkingDay } : {}),
+            }
+          : {}),
       };
       const saved = await RostraApi.updateEmployee(employee.employeeId, updates);
       if (user?.employee.employeeId === employee.employeeId) updateCurrentUserEmployee(saved);
@@ -68,14 +83,18 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
           <legend className="px-1 text-xs font-bold uppercase tracking-wider text-cyan-900">HR controls</legend>
           <Field id="ed-dept" label="Department"><input id="ed-dept" value={f.department} onChange={set("department")} required maxLength={100} className={inputClass} /></Field>
           <Field id="ed-desig" label="Designation"><input id="ed-desig" value={f.designation} onChange={set("designation")} required maxLength={100} className={inputClass} /></Field>
-          <Field id="ed-status" label="Status">
-            <select id="ed-status" value={f.status} onChange={set("status")} className={inputClass}>
-              <option value="ACTIVE">Active</option>
-              <option value="ON_LEAVE">On leave</option>
-              <option value="TERMINATED">Terminated</option>
-            </select>
-          </Field>
-          {f.status === "TERMINATED" && <p role="status" className="sm:col-span-3 text-sm text-slate-800">Once you save, {employee.firstName} is signed out and cannot sign in. Their records stay, and you can undo this.</p>}
+          <Field id="ed-joined" label="Joined"><input id="ed-joined" type="date" value={f.joiningDate} onChange={set("joiningDate")} required className={inputClass} /></Field>
+          <div className="sm:col-span-3 flex flex-col gap-2.5 text-sm font-semibold text-slate-800">
+            <label className="flex items-center gap-2.5"><input type="checkbox" checked={f.pfMember} onChange={set("pfMember")} className="h-5 w-5 accent-slate-900" /> Provident fund member</label>
+            <label className="flex items-center gap-2.5"><input type="checkbox" checked={f.ptExempt} onChange={set("ptExempt")} className="h-5 w-5 accent-slate-900" /> Exempt from professional tax</label>
+            <label className="flex items-center gap-2.5"><input type="checkbox" checked={f.ended} onChange={set("ended")} className="h-5 w-5 accent-slate-900" /> No longer works here</label>
+          </div>
+          {f.ended && (
+            <>
+              <Field id="ed-last" label="Last working day"><input id="ed-last" type="date" min={f.joiningDate} max={todayInIndia()} value={f.lastWorkingDay} onChange={set("lastWorkingDay")} required className={inputClass} /></Field>
+              <p role="status" className="sm:col-span-2 self-end text-sm text-slate-800">{employee.firstName} is paid up to this day. Once you save, they are signed out and cannot sign in. Their records stay, and you can undo this.</p>
+            </>
+          )}
         </fieldset>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

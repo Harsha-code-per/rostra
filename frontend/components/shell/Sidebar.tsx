@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarCheck, Clock, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Palmtree, UserCircle2, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarCheck, Clock, History, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Palmtree, Settings, UserCircle2, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { AccountMenu } from "./AccountMenu";
 
@@ -22,6 +22,8 @@ const STAFF: Item[] = [
   { label: "Leave", href: "/dashboard/admin/leaves", icon: Palmtree },
   { label: "Payroll", href: "/dashboard/admin/payroll", icon: Wallet },
   { label: "Analytics", href: "/dashboard/admin/analytics", icon: BarChart3 },
+  { label: "Change log", href: "/dashboard/admin/activity", icon: History },
+  { label: "Settings", href: "/dashboard/admin/settings", icon: Settings },
 ];
 
 interface Props {

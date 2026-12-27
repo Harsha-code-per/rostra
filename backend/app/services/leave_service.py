@@ -1,25 +1,46 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Optional, List, Dict, Any
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.clock import today_ist
 from app.models.leave import LeaveRequest, LeaveType, LeaveTypeEnum, LeaveStatus
 from app.models.employee import Employee, EmployeeStatus
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.profile import Profile, UserRole
 from app.models.notification import Notification
+from app.services.audit_service import record as audit
+from app.services.calendar_service import WorkCalendar, assert_months_open, load_calendar
 
 
 MAX_LEAVE_DAYS = 90
 
 DEFAULT_QUOTAS = {
-    "PAID": 18,
+    "PAID": 15,
     "SICK": 10,
-    "CASUAL": 6,
+    "CASUAL": 7,
     "UNPAID": 0,
 }
+
+
+async def sync_leave_status(db: AsyncSession, company_id: str) -> None:
+    """ON_LEAVE simply means 'has approved leave today', so it is refreshed whenever the staff list is read."""
+    today = today_ist()
+    away = exists().where(
+        LeaveRequest.employee_id == Employee.id,
+        LeaveRequest.status == LeaveStatus.APPROVED,
+        LeaveRequest.start_date <= today,
+        LeaveRequest.end_date >= today,
+    )
+    for old, new, condition in ((EmployeeStatus.ACTIVE, EmployeeStatus.ON_LEAVE, away), (EmployeeStatus.ON_LEAVE, EmployeeStatus.ACTIVE, ~away)):
+        await db.execute(
+            update(Employee)
+            .where(Employee.company_id == company_id, Employee.status == old, condition)
+            .values(status=new, updated_at=Employee.updated_at)
+        )
+    await db.commit()
 
 
 async def get_or_create_leave_type(db: AsyncSession, company_id: str, type_enum: LeaveTypeEnum) -> LeaveType:
@@ -51,7 +72,6 @@ async def apply_for_leave(
     start_date: date,
     end_date: date,
     reason: str,
-    total_days: Optional[int] = None,
     attachment_url: Optional[str] = None,
 ) -> LeaveRequest:
     if end_date < start_date:
@@ -60,15 +80,47 @@ async def apply_for_leave(
             detail="End date cannot be earlier than start date",
         )
 
-    # Duration is always derived server-side; any client-supplied total_days is ignored.
-    computed_days = (end_date - start_date).days + 1
-    if computed_days > MAX_LEAVE_DAYS:
+    if (end_date - start_date).days >= MAX_LEAVE_DAYS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"A single leave request cannot exceed {MAX_LEAVE_DAYS} days",
         )
 
+    # Only working days use up leave: weekly offs and holidays inside the range are free.
+    calendar = await load_calendar(db, company_id)
+    computed_days = len(calendar.working_days(start_date, end_date))
+    if not computed_days:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Those days are already off. There is nothing to apply for.")
+    await assert_months_open(db, company_id, start_date, end_date)
+
+    clash = (
+        await db.execute(
+            select(LeaveRequest).where(
+                LeaveRequest.employee_id == employee.id,
+                LeaveRequest.status.in_([LeaveStatus.PENDING, LeaveStatus.APPROVED]),
+                LeaveRequest.start_date <= end_date,
+                LeaveRequest.end_date >= start_date,
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    if clash:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You already have {clash.status.value.lower()} leave from {clash.start_date:%d %b} to {clash.end_date:%d %b}.",
+        )
+
     leave_type = await get_or_create_leave_type(db, company_id, leave_type_enum)
+    if leave_type.is_paid:
+        for year in range(start_date.year, end_date.year + 1):
+            needed = _days_in_year(calendar, start_date, end_date, year)
+            balance = (await get_leave_balances(db, employee.id, company_id, year))[leave_type_enum.value]
+            free = balance["remaining"] - balance["pending"]
+            if needed > free:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"That needs {needed} days, but you have {max(0, free)} {leave_type_enum.value.lower()} leave days left for {year}. "
+                    "Apply for fewer days, or use unpaid leave for the rest.",
+                )
 
     leave_req = LeaveRequest(
         company_id=company_id,
@@ -134,6 +186,22 @@ async def review_leave_request(
             detail="Leave request not found in this company",
         )
 
+    if req.employee.user_id == reviewer.id:
+        others = await db.execute(
+            select(func.count())
+            .select_from(Profile)
+            .join(Employee, Employee.user_id == Profile.id)
+            .where(
+                Profile.company_id == company_id,
+                Profile.id != reviewer.id,
+                Profile.role.in_([UserRole.ADMIN, UserRole.HR]),
+                Profile.is_active,
+                Employee.status != EmployeeStatus.TERMINATED,
+            )
+        )
+        if others.scalar_one():
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Someone else in HR has to decide your own leave.")
+
     if req.status != LeaveStatus.PENDING:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -145,16 +213,12 @@ async def review_leave_request(
     req.reviewed_by = reviewer.id
     req.reviewed_at = datetime.now(timezone.utc)
 
-    # If APPROVED, synchronize employee status and attendance dates
     if new_status == LeaveStatus.APPROVED:
-        today = date.today()
+        await assert_months_open(db, company_id, req.start_date, req.end_date)
+        calendar = await load_calendar(db, company_id)
         emp = req.employee
 
-        # If today falls within leave window, mark employee ON_LEAVE
-        if req.start_date <= today <= req.end_date and emp.status != EmployeeStatus.TERMINATED:
-            emp.status = EmployeeStatus.ON_LEAVE
-
-        # Populate / update attendance records for each weekday in the leave range (one query, not one per day)
+        # Populate / update attendance records for each working day in the leave range (one query, not one per day)
         existing = (
             await db.execute(
                 select(Attendance).where(
@@ -166,27 +230,18 @@ async def review_leave_request(
         ).scalars().all()
         by_date = {a.work_date: a for a in existing}
         note = f"Approved {req.leave_type.name.value} Leave"
-        current = req.start_date
-        while current <= req.end_date:
-            if current.weekday() < 5:  # skip Saturday/Sunday
-                att = by_date.get(current)
-                if att:
-                    att.status = AttendanceStatus.ON_LEAVE
-                    att.notes = note
-                else:
-                    db.add(
-                        Attendance(
-                            company_id=company_id,
-                            employee_id=emp.id,
-                            work_date=current,
-                            check_in=None,
-                            check_out=None,
-                            total_hours=0.0,
-                            status=AttendanceStatus.ON_LEAVE,
-                            notes=note,
-                        )
+        for day in calendar.working_days(req.start_date, req.end_date):
+            att = by_date.get(day)
+            if att and att.check_in:
+                continue  # they came to work after all; the day counts as worked
+            if att:
+                att.status, att.notes = AttendanceStatus.ON_LEAVE, note
+            else:
+                db.add(
+                    Attendance(
+                        company_id=company_id, employee_id=emp.id, work_date=day, total_hours=0.0, status=AttendanceStatus.ON_LEAVE, notes=note
                     )
-            current += timedelta(days=1)
+                )
 
     # Notify employee
     if req.employee and req.employee.profile:
@@ -199,49 +254,84 @@ async def review_leave_request(
         )
         db.add(notif)
 
+    audit(db, reviewer, "leave", f"{new_status.value.lower()} {req.leave_type.name.value.lower()} leave from {req.start_date:%d %b} to {req.end_date:%d %b %Y}", req.employee)
     await db.commit()
+    await sync_leave_status(db, company_id)
     await db.refresh(req)
     return req
 
 
+async def cancel_leave(db: AsyncSession, leave_id: str, actor: Profile) -> LeaveRequest:
+    """People can withdraw their own request until it starts; HR and admins can cancel anyone's at any time."""
+    stmt = (
+        select(LeaveRequest)
+        .where(LeaveRequest.company_id == actor.company_id, LeaveRequest.id == leave_id)
+        .options(selectinload(LeaveRequest.employee), selectinload(LeaveRequest.leave_type))
+    )
+    req = (await db.execute(stmt)).scalar_one_or_none()
+    own = req is not None and req.employee.user_id == actor.id
+    is_staff = actor.role in (UserRole.ADMIN, UserRole.HR)
+    if not req or not (own or is_staff):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Leave request not found in this company")
+    if req.status not in (LeaveStatus.PENDING, LeaveStatus.APPROVED):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"This leave request was already {req.status.value.lower()}")
+    if req.status == LeaveStatus.APPROVED:
+        if req.start_date <= today_ist() and not is_staff:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "This leave has already started. Ask HR to change it.")
+        await assert_months_open(db, actor.company_id, req.start_date, req.end_date)
+        await db.execute(
+            delete(Attendance).where(
+                Attendance.employee_id == req.employee_id,
+                Attendance.work_date.between(req.start_date, req.end_date),
+                Attendance.status == AttendanceStatus.ON_LEAVE,
+                Attendance.check_in.is_(None),
+            )
+        )
+    req.status = LeaveStatus.CANCELLED
+    audit(db, actor, "leave", f"cancelled {req.leave_type.name.value.lower()} leave from {req.start_date:%d %b} to {req.end_date:%d %b %Y}", req.employee)
+    if not own:
+        db.add(Notification(company_id=req.company_id, user_id=req.employee.user_id, type="LEAVE_CANCELLED", title="Leave cancelled", message=f"Your leave from {req.start_date} to {req.end_date} was cancelled by HR."))
+    await db.commit()
+    await sync_leave_status(db, actor.company_id)
+    return req
+
+
+def _days_in_year(calendar: WorkCalendar, start: date, end: date, year: int) -> int:
+    return len(calendar.working_days(max(start, date(year, 1, 1)), min(end, date(year, 12, 31))))
+
+
 async def get_leave_balances(
-    db: AsyncSession, employee_id: str, company_id: str
+    db: AsyncSession, employee_id: str, company_id: str, year: Optional[int] = None
 ) -> Dict[str, Dict[str, int]]:
+    """Balances for one calendar year. shortcut: unused days do not carry over, add a carry-forward rule when a customer needs it."""
+    year = year or today_ist().year
+    calendar = await load_calendar(db, company_id)
     stmt = (
         select(LeaveRequest)
         .join(LeaveType)
         .where(
             LeaveRequest.company_id == company_id,
             LeaveRequest.employee_id == employee_id,
-            LeaveRequest.status == LeaveStatus.APPROVED,
+            LeaveRequest.status.in_([LeaveStatus.APPROVED, LeaveStatus.PENDING]),
+            LeaveRequest.start_date <= date(year, 12, 31),
+            LeaveRequest.end_date >= date(year, 1, 1),
         )
         .options(selectinload(LeaveRequest.leave_type))
     )
     result = await db.execute(stmt)
-    approved_requests = result.scalars().all()
-
-    used_map = {"PAID": 0, "SICK": 0, "CASUAL": 0, "UNPAID": 0}
-    for req in approved_requests:
-        lt_name = req.leave_type.name.value
-        if lt_name in used_map:
-            used_map[lt_name] += req.total_days
+    used, pending = dict.fromkeys(DEFAULT_QUOTAS, 0), dict.fromkeys(DEFAULT_QUOTAS, 0)
+    for req in result.scalars().all():
+        (used if req.status == LeaveStatus.APPROVED else pending)[req.leave_type.name.value] += _days_in_year(calendar, req.start_date, req.end_date, year)
 
     alloc_rows = (
         await db.execute(select(LeaveType.name, LeaveType.default_allocation).where(LeaveType.company_id == company_id))
     ).all()
     quotas = {**DEFAULT_QUOTAS, **{n.value: a for n, a in alloc_rows}}
 
-    balances = {}
-    for name, allocated in quotas.items():
-        used = used_map.get(name, 0)
-        remaining = max(0, allocated - used) if allocated > 0 else 0
-        balances[name] = {
-            "allocated": allocated,
-            "used": used,
-            "remaining": remaining,
-        }
-
-    return balances
+    return {
+        name: {"allocated": allocated, "used": used[name], "pending": pending[name], "remaining": max(0, allocated - used[name])}
+        for name, allocated in quotas.items()
+    }
 
 
 async def list_leave_requests(

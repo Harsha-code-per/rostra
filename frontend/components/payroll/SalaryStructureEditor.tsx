@@ -1,41 +1,53 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
-import type { Employee } from "@/lib/types";
+import type { PayBreakdown } from "@/lib/types";
 import { RostraApi } from "@/lib/api";
-import { calculateSalaryStructure } from "@/lib/salary-calculator";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, thisMonth } from "@/lib/utils";
 import { Dialog } from "@/components/shared/Dialog";
 import { inputClass } from "@/components/shared/AuthShell";
+import { PayLines } from "./PayLines";
 
-interface Props {
-  employee: Employee | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onSaved: () => void;
+export interface SalaryTarget {
+  employeeId: string;
+  name: string;
+  wage: number;
+  tds: number;
 }
 
-const Row = ({ label, value, negative }: { label: string; value: number; negative?: boolean }) => (
-  <div className="flex justify-between">
-    <dt className="text-slate-700">{label}</dt>
-    <dd className={`font-mono font-bold ${negative ? "text-rose-700" : "text-slate-900"}`}>{negative ? "−" : ""}{formatCurrency(value)}</dd>
-  </div>
-);
-
-function Editor({ employee, onClose, onSaved }: { employee: Employee; onClose: () => void; onSaved: () => void }) {
-  const [wage, setWage] = useState(String(employee.wage || ""));
+/** Mounted only while open. */
+export function SalaryStructureEditor({ target, onClose, onSaved }: { target: SalaryTarget; onClose: () => void; onSaved: () => void }) {
+  const [wage, setWage] = useState(String(target.wage || ""));
+  const [tds, setTds] = useState(String(target.tds || 0));
+  const [from, setFrom] = useState(thisMonth());
+  const [pay, setPay] = useState<PayBreakdown | null>(null);
   const [busy, setBusy] = useState(false);
-  const value = Number(wage) || 0;
-  const b = calculateSalaryStructure(value);
+  const amount = Number(wage) || 0;
+  const tax = Number(tds) || 0;
+
+  // The API works out the preview, so it always agrees with the payslip.
+  useEffect(() => {
+    if (amount <= 0) return;
+    let stale = false;
+    const id = setTimeout(() => {
+      RostraApi.previewSalary(target.employeeId, amount, tax)
+        .then((p) => !stale && setPay(p))
+        .catch(() => !stale && setPay(null));
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(id);
+    };
+  }, [target.employeeId, amount, tax]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await RostraApi.updateEmployeeWage(employee.employeeId, value);
-      toast.success(`Wage updated for ${employee.firstName} ${employee.lastName}`);
+      await RostraApi.updateSalary(target.employeeId, amount, tax, from);
+      toast.success(`Salary saved for ${target.name}`);
       onSaved();
       onClose();
     } catch (err) {
@@ -45,54 +57,46 @@ function Editor({ employee, onClose, onSaved }: { employee: Employee; onClose: (
     }
   };
 
+  const label = "block text-sm font-semibold text-slate-800 mb-1.5";
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      <div>
-        <label htmlFor="wage" className="block text-sm font-semibold text-slate-800 mb-1.5">Monthly gross wage (₹)</label>
-        <input id="wage" type="number" required min={1} max={100000000} step={1} value={wage} onChange={(e) => setWage(e.target.value)} aria-describedby="wage-hint" className={`${inputClass} font-mono text-lg font-bold`} />
-        <p id="wage-hint" className="text-xs text-slate-600 mt-1">Every component below recalculates from this number.</p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm" aria-live="polite">
-        <div className="p-4 rounded-2xl border border-slate-200">
-          <h3 className="font-bold text-cyan-900 mb-2 pb-1 border-b border-slate-100">Earnings</h3>
-          <dl className="flex flex-col gap-2">
-            <Row label="Basic (50%)" value={b.basic} />
-            <Row label="HRA (50% of basic)" value={b.hra} />
-            <Row label="Standard allowance" value={b.standardAllowance} />
-            <Row label="Performance bonus" value={b.performanceBonus} />
-            <Row label="LTA" value={b.lta} />
-            <Row label="Fixed allowance" value={b.fixedAllowance} />
-          </dl>
-        </div>
-        <div className="flex flex-col gap-3">
-          <div className="p-4 rounded-2xl border border-slate-200">
-            <h3 className="font-bold text-rose-800 mb-2 pb-1 border-b border-slate-100">Deductions</h3>
-            <dl className="flex flex-col gap-2">
-              <Row label="Provident fund (12%)" value={b.pf} negative />
-              <Row label="Professional tax" value={b.professionalTax} negative />
-            </dl>
+    <Dialog title="Salary" description={`${target.name} (${target.employeeId})`} onClose={onClose} className="max-w-3xl">
+      <form onSubmit={save} className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="wage" className={label}>Monthly gross wage (₹)</label>
+            <input id="wage" type="number" required min={1} max={100000000} step="any" value={wage} onChange={(e) => setWage(e.target.value)} className={`${inputClass} font-mono font-bold`} />
           </div>
-          <div className="p-4 rounded-2xl bg-cyan-50 border border-cyan-200">
-            <p className="text-xs font-bold text-cyan-900">Net take-home</p>
-            <p className="text-2xl font-extrabold font-mono text-cyan-950">{formatCurrency(b.netSalary)}</p>
+          <div>
+            <label htmlFor="tds" className={label}>Income tax a month (₹)</label>
+            <input id="tds" type="number" min={0} max={100000000} step="any" value={tds} onChange={(e) => setTds(e.target.value)} aria-describedby="tds-hint" className={`${inputClass} font-mono`} />
+          </div>
+          <div>
+            <label htmlFor="from" className={label}>Starts from</label>
+            <input id="from" type="month" required max={thisMonth()} value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
           </div>
         </div>
-      </div>
-      <div className="flex gap-3 pt-1">
-        <button type="button" onClick={onClose} className="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-bold focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>
-        <button type="submit" disabled={busy || value <= 0} className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">
-          <Save className="w-4 h-4" aria-hidden="true" /> {busy ? "Saving…" : "Save salary"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-export function SalaryStructureEditor({ employee, isOpen, onClose, onSaved }: Props) {
-  if (!isOpen || !employee) return null;
-  return (
-    <Dialog title="Salary structure" description={`${employee.firstName} ${employee.lastName} · ${employee.employeeId} · ${employee.designation}`} onClose={onClose} className="max-w-2xl">
-      <Editor employee={employee} onClose={onClose} onSaved={onSaved} />
+        <p id="tds-hint" className="text-sm text-slate-600">Rostra does not work out income tax yet. Enter the monthly TDS figure from your accountant.</p>
+        {pay && amount > 0 && (
+          <div className="flex flex-col gap-4" aria-live="polite">
+            <p className="p-4 rounded-2xl bg-cyan-50 border border-cyan-200 text-sm text-cyan-950">
+              Take-home for a full month: <strong className="font-mono text-lg">{formatCurrency(pay.netSalary)}</strong>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+              <PayLines title="Earnings" lines={pay.earnings} />
+              <div className="flex flex-col gap-4">
+                <PayLines title="Deductions" lines={pay.deductions} minus />
+                {pay.employer.length > 0 && <PayLines title="Paid by the company on top" lines={pay.employer} />}
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="flex gap-3 pt-1">
+          <button type="button" onClick={onClose} className="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-bold focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>
+          <button type="submit" disabled={busy || amount <= 0} className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">
+            <Save className="w-4 h-4" aria-hidden="true" /> {busy ? "Saving…" : "Save salary"}
+          </button>
+        </div>
+      </form>
     </Dialog>
   );
 }

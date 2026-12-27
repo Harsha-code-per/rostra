@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { RostraApi } from "@/lib/api";
 import type { LeaveBalance, LeaveRequest } from "@/lib/types";
 import { ApplyLeaveModal } from "@/components/leaves/ApplyLeaveModal";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayInIndia } from "@/lib/utils";
 
 const TYPES = [
   { key: "PAID", label: "Paid leave", bar: "bg-cyan-700" },
@@ -17,6 +18,7 @@ const STATUS_STYLE: Record<string, string> = {
   APPROVED: "bg-emerald-50 text-emerald-800 border-emerald-300",
   PENDING: "bg-amber-50 text-amber-900 border-amber-300",
   REJECTED: "bg-rose-50 text-rose-800 border-rose-300",
+  CANCELLED: "bg-slate-100 text-slate-700 border-slate-300",
 };
 
 export default function EmployeeLeavesPage() {
@@ -40,6 +42,17 @@ export default function EmployeeLeavesPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load
     refresh();
   }, [refresh]);
+
+  const cancel = async (r: LeaveRequest) => {
+    try {
+      await RostraApi.cancelLeave(r.id);
+      toast.success("Leave cancelled");
+      refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not cancel the leave");
+    }
+  };
+  const canCancel = (r: LeaveRequest) => r.status === "PENDING" || (r.status === "APPROVED" && r.startDate > todayInIndia());
 
   return (
     <div className="flex flex-col gap-6">
@@ -68,7 +81,7 @@ export default function EmployeeLeavesPage() {
               <div role="progressbar" aria-label={`${label} remaining`} aria-valuemin={0} aria-valuemax={b?.allocated ?? 0} aria-valuenow={b?.remaining ?? 0} className="h-2 rounded-full bg-slate-100 overflow-hidden">
                 <div className={`${bar} h-full rounded-full`} style={{ width: `${pct}%` }} />
               </div>
-              <p className="mt-2 text-xs text-slate-600">{b ? `${b.used} used` : ""}</p>
+              <p className="mt-2 text-xs text-slate-600">{b ? `${b.used} used this year${b.pending ? `, ${b.pending} waiting for a decision` : ""}` : ""}</p>
             </div>
           );
         })}
@@ -85,26 +98,28 @@ export default function EmployeeLeavesPage() {
             <caption className="sr-only">Your leave requests</caption>
             <thead>
               <tr className="border-b border-slate-100 text-slate-600">
-                <th scope="col" className="pb-3 font-semibold">Type</th>
-                <th scope="col" className="pb-3 font-semibold">From</th>
-                <th scope="col" className="pb-3 font-semibold">To</th>
-                <th scope="col" className="pb-3 font-semibold">Days</th>
-                <th scope="col" className="pb-3 font-semibold">Reason</th>
-                <th scope="col" className="pb-3 font-semibold">HR note</th>
+                <th scope="col" className="pb-3 pr-4 font-semibold">Type</th>
+                <th scope="col" className="pb-3 pr-4 font-semibold">From</th>
+                <th scope="col" className="hidden sm:table-cell pb-3 pr-4 font-semibold">To</th>
+                <th scope="col" className="pb-3 pr-4 font-semibold">Days</th>
+                <th scope="col" className="hidden sm:table-cell pb-3 pr-4 font-semibold">Reason</th>
+                <th scope="col" className="hidden sm:table-cell pb-3 pr-4 font-semibold">HR note</th>
                 <th scope="col" className="pb-3 font-semibold text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {requests?.map((r) => (
                 <tr key={r.id}>
-                  <td className="py-3.5 font-bold text-slate-800">{r.leaveType}</td>
-                  <td className="py-3.5 font-mono text-slate-700">{formatDate(r.startDate)}</td>
-                  <td className="py-3.5 font-mono text-slate-700">{formatDate(r.endDate)}</td>
-                  <td className="py-3.5 font-mono font-bold text-cyan-800">{r.totalDays}</td>
-                  <td className="py-3.5 text-slate-700 max-w-xs truncate">{r.reason}</td>
-                  <td className="py-3.5 text-slate-600">{r.hrComments || "—"}</td>
+                  <td className="py-3.5 pr-4 font-bold text-slate-800">{r.leaveType}</td>
+                  <td className="py-3.5 pr-4 font-mono text-slate-700">{formatDate(r.startDate)}<span className="sm:hidden"> to {formatDate(r.endDate)}</span></td>
+                  <td className="hidden sm:table-cell py-3.5 pr-4 font-mono text-slate-700">{formatDate(r.endDate)}</td>
+                  <td className="py-3.5 pr-4 font-mono font-bold text-cyan-800">{r.totalDays}</td>
+                  <td className="hidden sm:table-cell py-3.5 pr-4 text-slate-700 max-w-xs truncate">{r.reason}</td>
+                  <td className="hidden sm:table-cell py-3.5 pr-4 text-slate-600">{r.hrComments || "—"}</td>
                   <td className="py-3.5 text-right">
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${STATUS_STYLE[r.status]}`}>{r.status}</span>
+                    {r.hrComments && <span className="sm:hidden block mt-1.5 text-xs text-slate-600">{r.hrComments}</span>}
+                    {canCancel(r) && <button onClick={() => cancel(r)} aria-label={`Cancel leave from ${formatDate(r.startDate)}`} className="ml-2 max-sm:mt-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>}
                   </td>
                 </tr>
               ))}

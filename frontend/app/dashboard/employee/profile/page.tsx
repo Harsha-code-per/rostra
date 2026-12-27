@@ -5,6 +5,7 @@ import { Calendar, Edit3, Mail, MapPin, Phone, ShieldCheck } from "lucide-react"
 import { RostraApi } from "@/lib/api";
 import type { Employee } from "@/lib/types";
 import { EmployeeEditDrawer } from "@/components/employees/EmployeeEditDrawer";
+import { ActivityList } from "@/components/activity/ActivityList";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
@@ -66,6 +67,12 @@ export default function EmployeeProfilePage() {
           </p>
         </section>
       </div>
+
+      <section aria-labelledby="seen" className="rounded-3xl p-6 bg-white border border-slate-200 shadow-sm">
+        <h2 id="seen" className="text-sm font-bold">Who opened or changed your record</h2>
+        <p className="text-sm text-slate-600 mb-2">Rostra writes this down by itself. HR cannot edit it.</p>
+        <ActivityList scope="me" />
+      </section>
 
       <EmployeeEditDrawer employee={employee} isOpen={editing} onClose={() => setEditing(false)} onSaved={setEmployee} />
     </div>

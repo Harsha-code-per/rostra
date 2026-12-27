@@ -3,15 +3,18 @@ import os
 os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
+from sqlalchemy import NullPool
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
 from app.database import Base, get_db
 from app.main import app
 from app.seed import seed_database
 
-TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
-
-test_engine = create_async_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
+# In-memory SQLite by default; CI also runs the suite on Postgres, the database used in production.
+if TEST_DB_URL := os.getenv("TEST_DATABASE_URL"):
+    test_engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
+else:
+    test_engine = create_async_engine("sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False})
 test_session_factory = async_sessionmaker(
     bind=test_engine,
     class_=AsyncSession,

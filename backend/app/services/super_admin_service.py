@@ -1,19 +1,19 @@
 import uuid
 import re
 import secrets
-from datetime import date
 from typing import List, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.clock import today_ist
 from app.core.security import get_password_hash
 from app.models.company import Company
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee, EmployeeStatus
 from app.models.leave import LeaveType, LeaveTypeEnum
 from app.models.inquiry import Inquiry
-from app.services.payroll_service import get_or_create_salary_structure
+from app.services.audit_service import record
 from app.services.email_service import email_service
 from app.config import settings
 from app.schemas.super_admin import (
@@ -39,6 +39,7 @@ async def generate_unique_slug(db: AsyncSession, name: str) -> str:
 async def provision_new_tenant(
     db: AsyncSession,
     data: CompanyProvisionRequest,
+    actor: Profile,
 ) -> Tuple[CompanyTenantOut, str]:
     # Check if admin email already exists in profiles
     existing_profile = await db.execute(select(Profile).where(Profile.email == data.admin_email.lower().strip()))
@@ -46,7 +47,6 @@ async def provision_new_tenant(
         raise ValueError(f"User profile with email {data.admin_email} already exists")
 
     slug = await generate_unique_slug(db, data.name)
-    domain = data.domain or f"{slug.split('-')[0]}.com"
     temp_password = f"Rx-{secrets.token_urlsafe(9)}"
 
     # 1. Create Company
@@ -55,7 +55,7 @@ async def provision_new_tenant(
         id=company_id,
         name=data.name.strip(),
         slug=slug,
-        domain=domain,
+        domain=data.domain,
         plan=data.plan,
         status="ACTIVE",
         max_employees=data.max_employees if data.max_employees is not None else PLAN_EMPLOYEE_LIMITS.get(data.plan),
@@ -107,24 +107,18 @@ async def provision_new_tenant(
         email=data.admin_email.lower().strip(),
         department="Management",
         designation="Company Administrator",
-        joining_date=date.today(),
+        joining_date=today_ist(),
         status=EmployeeStatus.ACTIVE,
-        phone="+1 555-0100",
-        avatar_url="",
-        address="Headquarters",
-        emergency_contact={"name": "Executive Contact", "relationship": "Company", "phone": "+1 555-0100"},
     )
     db.add(admin_emp)
     await db.flush()
 
-    # 6. Create Salary Structure
-    await get_or_create_salary_structure(db, employee_id=admin_emp_id, company_id=company_id, default_wage=120000.0)
-
-    # 7. Set Company Owner
+    # 6. Set Company Owner
     company.owner_id = admin_profile_id
+    record(db, actor, "workspace", "created this workspace", company_id=company_id)
     await db.commit()
 
-    # 8. Dispatch invitation email
+    # 7. Dispatch invitation email
     activation_link = f"{settings.APP_BASE_URL}/force-password-reset"
     email_service.send_in_background(
         email_service.send_invitation_email,
@@ -180,7 +174,7 @@ async def list_all_tenants(db: AsyncSession) -> List[CompanyTenantOut]:
                 id=c.id,
                 name=c.name,
                 slug=c.slug,
-                domain=c.domain or f"{c.slug}.com",
+                domain=c.domain,
                 plan=c.plan or "Growth",
                 adminName=admin_name,
                 adminEmail=admin_email,
@@ -193,7 +187,7 @@ async def list_all_tenants(db: AsyncSession) -> List[CompanyTenantOut]:
     return out
 
 
-async def update_tenant_status(db: AsyncSession, company_id: str, new_status: str) -> CompanyTenantOut:
+async def update_tenant_status(db: AsyncSession, company_id: str, new_status: str, actor: Profile) -> CompanyTenantOut:
     stmt = (
         select(Company)
         .where(Company.id == company_id)
@@ -209,6 +203,7 @@ async def update_tenant_status(db: AsyncSession, company_id: str, new_status: st
 
     company.status = new_status
     company.is_active = (new_status == "ACTIVE")
+    record(db, actor, "workspace", "reactivated this workspace" if company.is_active else "suspended this workspace", company_id=company_id)
     await db.commit()
 
     admin_name = "Admin"

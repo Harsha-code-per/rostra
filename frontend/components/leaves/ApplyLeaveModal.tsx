@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Send } from "lucide-react";
 import { RostraApi } from "@/lib/api";
 import type { LeaveType } from "@/lib/types";
+import { todayInIndia } from "@/lib/utils";
 import { Dialog } from "@/components/shared/Dialog";
 import { inputClass } from "@/components/shared/AuthShell";
 
@@ -14,26 +15,23 @@ interface ApplyLeaveModalProps {
   onApplied?: () => void;
 }
 
-const today = () => new Date().toISOString().split("T")[0];
-
 export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalProps) {
   const [leaveType, setLeaveType] = useState<LeaveType>("SICK");
-  const [startDate, setStartDate] = useState(today());
-  const [endDate, setEndDate] = useState(today());
+  const [startDate, setStartDate] = useState(todayInIndia());
+  const [endDate, setEndDate] = useState(todayInIndia());
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
   if (!isOpen) return null;
 
-  const days = Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000) + 1;
-  const invalidRange = Number.isNaN(days) || days < 1;
+  const invalidRange = !startDate || !endDate || endDate < startDate;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await RostraApi.applyLeave({ leaveType, startDate, endDate, reason: reason.trim() });
-      toast.success("Leave request sent to HR");
+      const { totalDays } = await RostraApi.applyLeave({ leaveType, startDate, endDate, reason: reason.trim() });
+      toast.success("Leave request sent to HR", { description: `${totalDays} working day${totalDays === 1 ? "" : "s"}` });
       onApplied?.();
       onClose();
     } catch (err) {
@@ -58,7 +56,7 @@ export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalP
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="leave-start" className="block text-sm font-semibold text-slate-800 mb-1.5">From</label>
-            <input id="leave-start" type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputClass} />
+            <input id="leave-start" type="date" required value={startDate} onChange={(e) => { setStartDate(e.target.value); if (e.target.value > endDate) setEndDate(e.target.value); }} className={inputClass} />
           </div>
           <div>
             <label htmlFor="leave-end" className="block text-sm font-semibold text-slate-800 mb-1.5">To</label>
@@ -66,7 +64,7 @@ export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalP
           </div>
         </div>
         <p role="status" className={`text-sm font-semibold ${invalidRange ? "text-red-700" : "text-cyan-800"}`}>
-          {invalidRange ? "The end date must be on or after the start date." : `${days} day${days > 1 ? "s" : ""} requested`}
+          {invalidRange ? "The end date must be on or after the start date." : "Weekly offs and holidays in between do not use up leave."}
         </p>
         <div>
           <label htmlFor="leave-reason" className="block text-sm font-semibold text-slate-800 mb-1.5">Reason</label>
