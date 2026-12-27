@@ -5,9 +5,9 @@ import { toast } from "sonner";
 import { Copy, IndianRupee, Edit3, KeyRound, Plus, Search } from "lucide-react";
 import { RostraApi, type NewEmployeeInput } from "@/lib/api";
 import type { Employee } from "@/lib/types";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, todayInIndia } from "@/lib/utils";
 import { EmployeeEditDrawer } from "@/components/employees/EmployeeEditDrawer";
-import { SalaryStructureEditor } from "@/components/payroll/SalaryStructureEditor";
+import { SalaryStructureEditor, type SalaryTarget } from "@/components/payroll/SalaryStructureEditor";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { Dialog } from "@/components/shared/Dialog";
 import { inputClass } from "@/components/shared/AuthShell";
@@ -24,7 +24,7 @@ function nextEmployeeCode(list: Employee[]): string {
 }
 
 function OnboardDialog({ code, onClose, onCreated }: { code: string; onClose: () => void; onCreated: (e: Employee, pass: string) => void }) {
-  const [f, setF] = useState({ employeeId: code, firstName: "", lastName: "", email: "", phone: "", department: "", designation: "", wage: "50000", role: "EMPLOYEE" as "EMPLOYEE" | "HR" });
+  const [f, setF] = useState({ employeeId: code, firstName: "", lastName: "", email: "", phone: "", department: "", designation: "", joiningDate: todayInIndia(), wage: "", role: "EMPLOYEE" as "EMPLOYEE" | "HR" });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -32,7 +32,7 @@ function OnboardDialog({ code, onClose, onCreated }: { code: string; onClose: ()
     e.preventDefault();
     setBusy(true);
     try {
-      const input: NewEmployeeInput = { ...f, wage: Number(f.wage) };
+      const input: NewEmployeeInput = { ...f, wage: Number(f.wage) || undefined };
       const res = await RostraApi.createEmployee(input);
       onCreated(res.employee, res.temporaryPassword);
     } catch (err) {
@@ -61,9 +61,10 @@ function OnboardDialog({ code, onClose, onCreated }: { code: string; onClose: ()
           {field("ob-dept", "Department", <input id="ob-dept" required maxLength={100} value={f.department} onChange={set("department")} className={inputClass} />)}
           {field("ob-title", "Job title", <input id="ob-title" required maxLength={100} value={f.designation} onChange={set("designation")} className={inputClass} />)}
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
+          {field("ob-joined", "Joining date", <input id="ob-joined" type="date" required value={f.joiningDate} onChange={set("joiningDate")} className={inputClass} />)}
           {field("ob-code", "Employee ID", <input id="ob-code" required maxLength={50} value={f.employeeId} onChange={set("employeeId")} className={`${inputClass} font-mono`} />)}
-          {field("ob-wage", "Monthly wage (₹)", <input id="ob-wage" type="number" required min={1} step={1} value={f.wage} onChange={set("wage")} className={`${inputClass} font-mono`} />)}
+          {field("ob-wage", "Monthly wage (₹), if agreed", <input id="ob-wage" type="number" min={1} step={1} value={f.wage} onChange={set("wage")} className={`${inputClass} font-mono`} />)}
           {field("ob-role", "Access", <select id="ob-role" value={f.role} onChange={set("role")} className={inputClass}><option value="EMPLOYEE">Employee</option><option value="HR">HR</option></select>)}
         </div>
         <div className="flex justify-end gap-2.5 mt-2">
@@ -81,7 +82,7 @@ export default function AdminEmployeesPage() {
   const [query, setQuery] = useState("");
   const [dept, setDept] = useState("ALL");
   const [editing, setEditing] = useState<Employee | null>(null);
-  const [salaryFor, setSalaryFor] = useState<Employee | null>(null);
+  const [salaryFor, setSalaryFor] = useState<SalaryTarget | null>(null);
   const [onboarding, setOnboarding] = useState(false);
   const [credentials, setCredentials] = useState<{ employee: Employee; pass: string } | null>(null);
 
@@ -170,12 +171,12 @@ export default function AdminEmployeesPage() {
                     </span>
                   </td>
                   <td className="py-3.5 text-slate-800">{e.department}</td>
-                  <td className="py-3.5 font-mono font-bold text-cyan-900">{formatCurrency(e.wage)}</td>
+                  <td className="py-3.5 font-mono font-bold text-cyan-900">{e.wage ? formatCurrency(e.wage) : "Not set"}</td>
                   <td className="py-3.5"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${STATUS_STYLE[e.status]}`}>{e.status.replace("_", " ")}</span></td>
                   <td className="py-3.5 pr-4 text-right">
                     <span className="inline-flex gap-1.5">
                       <button onClick={() => setEditing(e)} aria-label={`Edit ${e.firstName} ${e.lastName}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600"><Edit3 className="w-3.5 h-3.5" aria-hidden="true" /> Profile</button>
-                      <button onClick={() => setSalaryFor(e)} aria-label={`Salary for ${e.firstName} ${e.lastName}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-900 font-bold text-xs border border-cyan-300 focus-visible:outline-2 focus-visible:outline-cyan-600"><IndianRupee className="w-3.5 h-3.5" aria-hidden="true" /> Salary</button>
+                      <button onClick={() => setSalaryFor({ employeeId: e.employeeId, name: `${e.firstName} ${e.lastName}`, wage: e.wage, tds: e.tds })} aria-label={`Salary for ${e.firstName} ${e.lastName}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-900 font-bold text-xs border border-cyan-300 focus-visible:outline-2 focus-visible:outline-cyan-600"><IndianRupee className="w-3.5 h-3.5" aria-hidden="true" /> Salary</button>
                     </span>
                   </td>
                 </tr>
@@ -212,7 +213,7 @@ export default function AdminEmployeesPage() {
       )}
 
       <EmployeeEditDrawer employee={editing} isOpen={Boolean(editing)} onClose={() => setEditing(null)} onSaved={load} />
-      <SalaryStructureEditor employee={salaryFor} isOpen={Boolean(salaryFor)} onClose={() => setSalaryFor(null)} onSaved={load} />
+      {salaryFor && <SalaryStructureEditor target={salaryFor} onClose={() => setSalaryFor(null)} onSaved={load} />}
     </div>
   );
 }

@@ -1,15 +1,21 @@
 import type {
+  ActivityEvent,
   AttendanceRecord,
   AttendanceStatus,
   CompanyInquiry,
+  CompanySettings,
+  CompanySettingsView,
   CompanyTenant,
   Employee,
+  Holiday,
   LeaveBalance,
   LeaveRequest,
   NotificationItem,
+  PayBreakdown,
+  PayrollRegister,
+  Payslip,
   UserSession,
 } from "./types";
-import type { PayableSalaryResult, SalaryComponents } from "./salary-calculator";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
 const SESSION_KEY = "rostra_session";
@@ -99,6 +105,14 @@ async function request<T>(
 // ---------------------------------------------------------------------------
 // Mappers: backend snake_case -> frontend camelCase
 // ---------------------------------------------------------------------------
+function renameKeys(v: Json, rename: (key: string) => string): Json {
+  if (Array.isArray(v)) return v.map((x) => renameKeys(x, rename));
+  if (v === null || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [rename(k), renameKeys(x, rename)]));
+}
+const camel = <T>(v: Json): T => renameKeys(v, (k) => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()));
+const snake = (v: Json): Json => renameKeys(v, (k) => k.replace(/([a-z])([A-Z])/g, (_, a, b) => `${a}_${b.toLowerCase()}`));
+
 function mapEmployee(e: Json): Employee {
   return {
     id: e.id,
@@ -116,6 +130,10 @@ function mapEmployee(e: Json): Employee {
     address: e.address ?? "",
     emergencyContact: e.emergency_contact ?? { name: "", relationship: "", phone: "" },
     wage: e.wage ?? 0,
+    tds: e.tds ?? 0,
+    lastWorkingDay: e.last_working_day ?? null,
+    pfMember: e.pf_member ?? true,
+    ptExempt: e.pt_exempt ?? false,
   };
 }
 
@@ -159,7 +177,7 @@ function mapCompany(c: Json): CompanyTenant {
     id: c.id,
     name: c.name,
     slug: c.slug,
-    domain: c.domain || `${c.slug}.com`,
+    domain: c.domain ?? "",
     plan: c.plan,
     adminName: c.adminName ?? "Admin",
     adminEmail: c.adminEmail ?? "",
@@ -200,7 +218,9 @@ export interface NewEmployeeInput {
   department: string;
   designation: string;
   phone?: string;
-  wage: number;
+  joiningDate: string;
+  /** Left out when the salary is not agreed yet; payroll then flags the person. */
+  wage?: number;
   role?: "HR" | "EMPLOYEE";
 }
 
@@ -208,13 +228,6 @@ export interface AttendanceOverview {
   today: { checkedIn: boolean; checkedOut: boolean; checkInTime: string | null; checkOutTime: string | null; status: string };
   summary: { totalWorkingDays: number; presentDays: number; halfDays: number; leavesTaken: number; totalHoursWorked: number };
   records: AttendanceRecord[];
-}
-
-export interface PayrollView {
-  structure: SalaryComponents;
-  payableSummary: PayableSalaryResult;
-  month: number;
-  year: number;
 }
 
 export interface AnalyticsSummary {
@@ -321,7 +334,10 @@ export class RostraApi {
     if (u.avatarUrl !== undefined) body.avatar_url = u.avatarUrl;
     if (u.address !== undefined) body.address = u.address;
     if (u.emergencyContact !== undefined) body.emergency_contact = u.emergencyContact;
-    if (u.wage !== undefined) body.wage = u.wage;
+    if (u.joiningDate !== undefined) body.joining_date = u.joiningDate;
+    if (u.lastWorkingDay !== undefined) body.last_working_day = u.lastWorkingDay;
+    if (u.pfMember !== undefined) body.pf_member = u.pfMember;
+    if (u.ptExempt !== undefined) body.pt_exempt = u.ptExempt;
     return mapEmployee(await request(`/employees/${idOrCode}`, { method: "PUT", body }));
   }
 
@@ -340,7 +356,8 @@ export class RostraApi {
         department: e.department,
         designation: e.designation,
         phone: e.phone || null,
-        wage: e.wage,
+        joining_date: e.joiningDate,
+        wage: e.wage ?? null,
       },
     });
     const employee = mapEmployee(await request(`/employees/${encodeURIComponent(e.employeeId)}`));
@@ -428,50 +445,63 @@ export class RostraApi {
     return mapLeave(await request(`/leaves/${leaveId}/${action}`, { method: "PATCH", body: { hr_comments: hrComments ?? "" } }));
   }
 
+  static async cancelLeave(leaveId: string): Promise<LeaveRequest> {
+    return mapLeave(await request(`/leaves/${leaveId}/cancel`, { method: "PATCH" }));
+  }
+
   static async getLeaveBalances(): Promise<Record<string, LeaveBalance>> {
     return (await request<Json>("/leaves/me")).balances;
   }
 
   // ---- payroll ----------------------------------------------------------
-  static async getEmployeePayroll(employeeId: string, month?: number, year?: number): Promise<PayrollView> {
-    const q = new URLSearchParams();
-    if (month) q.set("month", String(month));
-    if (year) q.set("year", String(year));
-    const d = await request<Json>(`/payroll/${encodeURIComponent(employeeId)}${q.size ? `?${q}` : ""}`);
-    const e = d.earnings;
-    const a = d.attendance_summary;
-    return {
-      month: a.month,
-      year: a.year,
-      structure: {
-        wage: d.wage,
-        basic: e.basic,
-        hra: e.hra,
-        standardAllowance: e.standard_allowance,
-        performanceBonus: e.performance_bonus,
-        lta: e.lta,
-        fixedAllowance: e.fixed_allowance,
-        grossSalary: d.gross_salary,
-        pf: d.deductions.pf,
-        professionalTax: d.deductions.professional_tax,
-        totalDeductions: d.total_deductions,
-        netSalary: d.net_salary,
-      },
-      payableSummary: {
-        totalWorkingDays: a.total_working_days,
-        totalWorkDays: a.total_working_days,
-        payableDays: a.payable_days,
-        presentDays: a.present_days,
-        approvedLeaves: a.paid_leave_days,
-        unpaidDays: a.unpaid_days,
-        effectiveNetPayout: a.effective_net_payout,
-        payableAmount: a.effective_net_payout,
-      },
-    };
+  /** The signed-in person's payslip. */
+  static async getMyPayslip(period: string): Promise<Payslip> {
+    const [year, month] = period.split("-").map(Number);
+    return camel(await request(`/payroll/me?year=${year}&month=${month}`));
   }
 
-  static async updateEmployeeWage(employeeId: string, wage: number): Promise<void> {
-    await request(`/payroll/${encodeURIComponent(employeeId)}/salary`, { method: "PUT", body: { wage } });
+  static async getPayrollRegister(period: string): Promise<PayrollRegister> {
+    const [year, month] = period.split("-").map(Number);
+    return camel(await request(`/payroll/register?year=${year}&month=${month}`));
+  }
+
+  static async closePayroll(year: number, month: number): Promise<PayrollRegister> {
+    return camel(await request("/payroll/runs", { method: "POST", body: { year, month } }));
+  }
+
+  static async reopenPayroll(year: number, month: number): Promise<PayrollRegister> {
+    return camel(await request(`/payroll/runs/${year}/${month}`, { method: "DELETE" }));
+  }
+
+  /** What a full month would look like at this wage. Saves nothing. */
+  static async previewSalary(employeeId: string, wage: number, tds: number): Promise<PayBreakdown> {
+    return camel(await request(`/payroll/${encodeURIComponent(employeeId)}/calculate`, { method: "POST", body: { wage, tds } }));
+  }
+
+  static async updateSalary(employeeId: string, wage: number, tds: number, fromMonth: string): Promise<void> {
+    await request(`/payroll/${encodeURIComponent(employeeId)}/salary`, { method: "PUT", body: { wage, tds, effective_from: `${fromMonth}-01` } });
+  }
+
+  // ---- company settings and change log ----------------------------------
+  static async getCompanySettings(): Promise<CompanySettingsView> {
+    return camel(await request("/company/settings"));
+  }
+
+  static async updateCompanySettings(s: CompanySettings): Promise<CompanySettingsView> {
+    return camel(await request("/company/settings", { method: "PUT", body: snake(s) }));
+  }
+
+  static async addHoliday(day: string, name: string): Promise<Holiday> {
+    return request("/company/holidays", { method: "POST", body: { day, name } });
+  }
+
+  static async removeHoliday(day: string): Promise<void> {
+    await request(`/company/holidays/${day}`, { method: "DELETE" });
+  }
+
+  /** Company-wide for HR and admins, or only what concerns the signed-in person. */
+  static async getActivity(scope: "company" | "me", offset = 0): Promise<ActivityEvent[]> {
+    return request(`/activity${scope === "me" ? "/me" : ""}?limit=${ACTIVITY_PAGE}&offset=${offset}`);
   }
 
   // ---- notifications ----------------------------------------------------
@@ -511,4 +541,5 @@ export class RostraApi {
   }
 }
 
+export const ACTIVITY_PAGE = 50;
 export { SESSION_KEY };

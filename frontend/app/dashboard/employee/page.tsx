@@ -5,13 +5,13 @@ import Link from "next/link";
 import { ArrowRight, Calendar, FileText, Palmtree, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
-import { RostraApi, type AttendanceOverview, type PayrollView } from "@/lib/api";
-import type { LeaveBalance } from "@/lib/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { RostraApi, type AttendanceOverview } from "@/lib/api";
+import type { LeaveBalance, Payslip } from "@/lib/types";
+import { formatCurrency, formatDate, thisMonth } from "@/lib/utils";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { CheckInCard } from "@/components/attendance/CheckInCard";
 import { ApplyLeaveModal } from "@/components/leaves/ApplyLeaveModal";
-import { PayslipModal } from "@/components/payroll/PayslipModal";
+import { PayslipModal } from "@/components/payroll/PayslipView";
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -20,7 +20,7 @@ export default function EmployeeDashboardPage() {
   const emp = user!.employee;
 
   const [balances, setBalances] = useState<Record<string, LeaveBalance>>({});
-  const [payroll, setPayroll] = useState<PayrollView | null>(null);
+  const [payroll, setPayroll] = useState<Payslip | null>(null);
   const [attendance, setAttendance] = useState<AttendanceOverview | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
@@ -30,7 +30,7 @@ export default function EmployeeDashboardPage() {
     try {
       const [b, p, a] = await Promise.all([
         RostraApi.getLeaveBalances(),
-        RostraApi.getEmployeePayroll(emp.id),
+        RostraApi.getMyPayslip(thisMonth()),
         RostraApi.getAttendance(),
       ]);
       setBalances(b);
@@ -41,7 +41,7 @@ export default function EmployeeDashboardPage() {
     } finally {
       setLoaded(true);
     }
-  }, [emp.id]);
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load
@@ -69,7 +69,7 @@ export default function EmployeeDashboardPage() {
             <Palmtree className="w-4 h-4 text-cyan-700" aria-hidden="true" /> Apply for leave
           </button>
           <button onClick={() => setPayslipOpen(true)} disabled={!payroll} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">
-            <FileText className="w-4 h-4" aria-hidden="true" /> Payslip PDF
+            <FileText className="w-4 h-4" aria-hidden="true" /> This month’s payslip
           </button>
         </div>
       </div>
@@ -90,9 +90,9 @@ export default function EmployeeDashboardPage() {
           <div className="flex items-center justify-between text-slate-600 text-xs font-bold uppercase tracking-wider">
             <span>Pay this month</span><Wallet className="w-4 h-4 text-cyan-700" aria-hidden="true" />
           </div>
-          <p className="my-2 text-3xl font-extrabold font-mono text-slate-900">{payroll ? formatCurrency(payroll.payableSummary.payableAmount) : loaded ? "—" : "…"}</p>
-          <p className="text-xs text-slate-600">{payroll ? `Based on ${payroll.payableSummary.payableDays} payable of ${payroll.payableSummary.totalWorkingDays} working days so far` : ""}</p>
-          <Link href="/dashboard/employee/payroll" className="text-xs text-cyan-800 hover:underline font-bold">Statement & PDF →</Link>
+          <p className="my-2 text-3xl font-extrabold font-mono text-slate-900">{payroll ? formatCurrency(payroll.netSalary) : loaded ? "—" : "…"}</p>
+          <p className="text-xs text-slate-600">{payroll ? payroll.status === "FINAL" ? "Final, closed by HR" : `Estimate, ${payroll.attendanceSummary.paidDays} of ${payroll.attendanceSummary.daysInMonth} days paid` : ""}</p>
+          <Link href="/dashboard/employee/payroll" className="text-xs text-cyan-800 hover:underline font-bold">How it was worked out →</Link>
         </div>
 
         <div className="p-5 rounded-2xl bg-white border border-slate-200">
@@ -143,9 +143,7 @@ export default function EmployeeDashboardPage() {
       </section>
 
       <ApplyLeaveModal isOpen={applyOpen} onClose={() => setApplyOpen(false)} onApplied={refresh} />
-      {payroll && (
-        <PayslipModal employee={emp} structure={payroll.structure} payableSummary={payroll.payableSummary} month={payroll.month} year={payroll.year} isOpen={payslipOpen} onClose={() => setPayslipOpen(false)} />
-      )}
+      {payroll && payslipOpen && <PayslipModal slip={payroll} onClose={() => setPayslipOpen(false)} />}
     </div>
   );
 }

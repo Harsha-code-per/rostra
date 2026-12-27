@@ -36,7 +36,7 @@ test("landing demos work from the keyboard @mobile", async ({ page }) => {
   await expect(page.getByRole("button", { name: "2 days approved" })).toBeVisible();
   await page.getByLabel(/Take-home on/).focus();
   await page.getByLabel(/Take-home on/).fill("100000");
-  await expect(page.getByText("₹93,800")).toBeInViewport();
+  await expect(page.getByText("₹96,800")).toBeInViewport();
 });
 
 test("landing page downloads no video for reduced motion", async ({ page }) => {

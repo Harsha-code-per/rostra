@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import month_bounds, next_month, today_ist
+from app.core.clock import as_utc, month_bounds, next_month, today_ist
 from app.core.statutory import (
     ESI_EMPLOYEE_RATE,
     ESI_EMPLOYER_RATE,
@@ -75,10 +75,10 @@ def salary_components(wage) -> Dict[str, Decimal]:
 EARNINGS = {
     "basic": ("Basic", "50% of the monthly wage"),
     "hra": ("House rent allowance", "50% of basic"),
-    "standard_allowance": ("Standard allowance", "a fixed ₹4,167 a month"),
+    "standard_allowance": ("Standard allowance", "A fixed ₹4,167 a month"),
     "performance_bonus": ("Performance bonus", "8.33% of basic"),
     "lta": ("Leave travel allowance", "8.33% of basic"),
-    "fixed_allowance": ("Fixed allowance", "what is left of the monthly wage"),
+    "fixed_allowance": ("Fixed allowance", "What is left of the monthly wage"),
 }
 
 
@@ -108,10 +108,15 @@ def calculate_pay(
     share = paid / month_days
     part = "" if paid == month_days else f", for {_days(paid)} of {month_days}"
 
-    earned = {k: money(v * share) for k, v in salary_components(wage).items()}
+    full = salary_components(wage)
+    earned = {k: money(v * share) for k, v in full.items()}
+    reasons = {k: why for k, (_, why) in EARNINGS.items()}
+    if not full["fixed_allowance"]:  # low wages are used up before the standard allowance is full
+        reasons["standard_allowance"] = "What is left of the monthly wage"
     earnings = [
-        {"key": k, "label": label, "amount": earned[k], "why": f"{why[0].upper()}{why[1:]}{part}."}
-        for k, (label, why) in EARNINGS.items()
+        {"key": k, "label": label, "amount": earned[k], "why": f"{reasons[k]}{part}."}
+        for k, (label, _) in EARNINGS.items()
+        if full[k] or k == "basic"
     ]
     gross = sum(earned.values(), ZERO)
     wages = statutory_wages(gross, earned["hra"])
@@ -361,7 +366,7 @@ async def payroll_register(db: AsyncSession, company: Company, year: int, month:
     if run:
         stmt = select(Payslip.data).where(Payslip.run_id == run.id)
         slips = sorted((await db.execute(stmt)).scalars().all(), key=lambda s: s["employee_id"])
-        return {"year": year, "month": month, "status": "FINAL", "finalized_by": run.finalized_by, "finalized_at": run.finalized_at, "payslips": slips, "checks": []}
+        return {"year": year, "month": month, "status": "FINAL", "finalized_by": run.finalized_by, "finalized_at": as_utc(run.finalized_at), "payslips": slips, "checks": []}
     slips = await build_payslips(db, company, year, month)
     return {"year": year, "month": month, "status": "OPEN", "payslips": slips, "checks": await _checks(db, company, year, month, slips)}
 
@@ -444,7 +449,7 @@ async def finalize_payroll(db: AsyncSession, company: Company, actor: Profile, y
         raise HTTPException(status.HTTP_409_CONFLICT, f"Payroll for {label} is already closed.")
     users = dict((await db.execute(select(Employee.id, Employee.user_id).where(Employee.company_id == company.id))).all())
     for s in slips:
-        data = PayslipOut.model_validate({**s, "status": "FINAL", "finalized_at": run.finalized_at}).model_dump(mode="json")
+        data = PayslipOut.model_validate({**s, "status": "FINAL", "finalized_at": as_utc(run.finalized_at)}).model_dump(mode="json")
         db.add(Payslip(run_id=run.id, company_id=company.id, employee_id=s["employee_uuid"], gross=s["gross_salary"], net=s["net_salary"], data=data))
         db.add(Notification(company_id=company.id, user_id=users[s["employee_uuid"]], type="PAYSLIP", title=f"Your {label} payslip is ready", message=f"Net pay {inr(s['net_salary'])}. Open Pay to see how it was worked out."))
     record(db, actor, "payroll", f"closed payroll for {label}, {len(slips)} payslips")

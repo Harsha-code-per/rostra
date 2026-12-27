@@ -76,6 +76,12 @@ def test_net_pay_never_goes_below_zero_and_every_line_says_why():
     assert calculate_pay(50000, 2026, 12, paid_days=D(0), state="KA", tds=500)["net_salary"] == 0
 
 
+def test_low_wages_do_not_claim_the_full_standard_allowance():
+    earnings = {x["key"]: x for x in calculate_pay(18000, 2026, 12)["earnings"]}
+    assert "fixed_allowance" not in earnings
+    assert earnings["standard_allowance"]["amount"] < 4167 and "4,167" not in earnings["standard_allowance"]["why"]
+
+
 def test_rupees_use_indian_grouping():
     assert [inr(x) for x in (0, 999, 1000, 125000, "12345678.5")] == ["₹0", "₹999", "₹1,000", "₹1,25,000", "₹1,23,45,678.50"]
 

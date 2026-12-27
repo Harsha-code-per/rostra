@@ -37,6 +37,20 @@ export function LeaveApprovalDrawer({ request, onClose, onReviewed }: Props) {
     }
   };
 
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      await RostraApi.cancelLeave(request.id);
+      toast.success("Leave cancelled and the days given back");
+      onReviewed();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not cancel the leave");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Dialog title="Leave request" onClose={onClose} className="max-w-lg">
       <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-100">
@@ -68,7 +82,12 @@ export function LeaveApprovalDrawer({ request, onClose, onReviewed }: Props) {
           </div>
         </>
       ) : (
-        <p className="text-sm font-semibold text-slate-700">This request was {request.status.toLowerCase()}{request.hrComments ? `: ${request.hrComments}` : "."}</p>
+        <>
+          <p className="text-sm font-semibold text-slate-700">This request was {request.status.toLowerCase()}{request.hrComments ? `: ${request.hrComments}` : "."}</p>
+          {request.status === "APPROVED" && (
+            <button type="button" disabled={busy} onClick={cancel} className="mt-4 w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">Cancel this leave</button>
+          )}
+        </>
       )}
     </Dialog>
   );

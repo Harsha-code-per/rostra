@@ -5,14 +5,13 @@ import { toast } from "sonner";
 import { Edit2 } from "lucide-react";
 import { RostraApi } from "@/lib/api";
 import type { AttendanceRecord, AttendanceStatus } from "@/lib/types";
-import { formatDate, formatTime } from "@/lib/utils";
+import { formatDate, formatTime, todayInIndia } from "@/lib/utils";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { Dialog } from "@/components/shared/Dialog";
 import { inputClass } from "@/components/shared/AuthShell";
 
 const STATUSES: AttendanceStatus[] = ["PRESENT", "HALF_DAY", "ON_LEAVE", "ABSENT"];
 const label = (s: string) => s.replace("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
-const today = () => new Date().toISOString().split("T")[0];
 
 function OverrideDialog({ row, date, onClose, onSaved }: { row: AttendanceRecord; date: string; onClose: () => void; onSaved: () => void }) {
   const [status, setStatus] = useState<AttendanceStatus>(row.status);
@@ -57,7 +56,7 @@ function OverrideDialog({ row, date, onClose, onSaved }: { row: AttendanceRecord
 }
 
 export default function AdminAttendancePage() {
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(todayInIndia());
   const [rows, setRows] = useState<AttendanceRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("ALL");
@@ -87,7 +86,7 @@ export default function AdminAttendancePage() {
         </div>
         <div>
           <label htmlFor="att-date" className="block text-sm font-semibold text-slate-800 mb-1.5">Date</label>
-          <input id="att-date" type="date" max={today()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={inputClass} />
+          <input id="att-date" type="date" max={todayInIndia()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={inputClass} />
         </div>
       </div>
 

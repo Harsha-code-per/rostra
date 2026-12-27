@@ -39,8 +39,8 @@ export function PayDemo() {
     <div className={styles.pay}>
       <label htmlFor="wage">Take-home on {rupees(wage)} a month</label>
       <output htmlFor="wage">{rupees(pay.netSalary)}</output>
-      <input id="wage" type="range" min={20000} max={200000} step={5000} value={wage} aria-valuetext={rupees(wage)} onChange={(e) => setWage(Number(e.target.value))} />
-      <small>Basic {rupees(pay.basic)}, HRA {rupees(pay.hra)}, less PF {rupees(pay.pf)} and professional tax {rupees(pay.professionalTax)}</small>
+      <input id="wage" type="range" min={30000} max={200000} step={5000} value={wage} aria-valuetext={rupees(wage)} onChange={(e) => setWage(Number(e.target.value))} />
+      <small>Basic {rupees(pay.basic)}, HRA {rupees(pay.hra)}, less PF {rupees(pay.pf)} and professional tax {rupees(pay.professionalTax)} in Karnataka</small>
     </div>
   );
 }

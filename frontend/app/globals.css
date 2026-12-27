@@ -138,3 +138,8 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* The library's green is 4.25:1 on its own background, just under the 4.5:1 minimum. */
+html [data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: #166534;
+}

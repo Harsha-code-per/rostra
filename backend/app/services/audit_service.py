@@ -4,7 +4,7 @@ from typing import Optional
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import IST, today_ist
+from app.core.clock import IST, as_utc, today_ist
 from app.models.audit import AuditEvent
 from app.models.employee import Employee
 from app.models.profile import Profile
@@ -65,7 +65,7 @@ async def list_events(db: AsyncSession, company_id: Optional[str], limit: int, o
     return [
         {
             "id": e.id,
-            "at": e.created_at,
+            "at": as_utc(e.created_at),
             "actor": e.actor_name,
             "action": e.action,
             "summary": e.summary,
