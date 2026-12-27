@@ -21,7 +21,10 @@ from app.seed import seed_database
 async def lifespan(app: FastAPI):
     if settings.is_production:
         # Schema is managed by Alembic; no demo data in production.
-        await bootstrap_super_admin()
+        try:
+            await bootstrap_super_admin()
+        except Exception:
+            logging.exception("Could not check for the platform owner; the next start tries again")
     else:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
