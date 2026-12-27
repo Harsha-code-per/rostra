@@ -28,7 +28,8 @@ New **Web Service**, Docker, root directory `backend`. Environment variables:
 | `JWT_SECRET_KEY` | 32+ random characters (`python -c "import secrets;print(secrets.token_urlsafe(48))"`). The API refuses to start without a strong one. |
 | `DATA_ENCRYPTION_KEY` | Optional. Encrypts AI keys and two-step secrets in the database. When empty it follows `JWT_SECRET_KEY`. Changing either one makes the stored secrets unreadable: people set up two-step sign-in again and admins re-enter their AI key. |
 | `CORS_ORIGINS` | exactly your web origin, e.g. `https://rostra-web.vercel.app` (no `*`). With a separate console address, both, separated by a comma. |
-| `APP_BASE_URL` | the same web origin (used in emails) |
+| `APP_BASE_URL` | the same web origin (used in emails, and for the page where people approve an assistant) |
+| `API_PUBLIC_URL` | Only with a custom domain for the API, e.g. `https://api.example.com`. Otherwise Render's own address is used. Assistants connect to it with `/mcp` at the end, so changing it means people connect them again. |
 | `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | your platform-owner login. Created once on first start; change the password in the app afterwards, then remove these two variables. |
 | `BREVO_API_KEY`, `EMAIL_FROM` | Email through [Brevo](https://www.brevo.com) (free, 300 a day) over HTTPS. Create the key under SMTP & API > API Keys; `EMAIL_FROM` is a sender you verified. **Use this on Render free: it blocks outbound SMTP ports 25, 465 and 587 (and 2525 times out), so SMTP cannot connect there.** |
 | `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST`, `SMTP_PORT` | Fallback for hosts that allow SMTP. Ignored when `BREVO_API_KEY` is set. |
@@ -65,6 +66,7 @@ The console then answers only there, customer pages only on the website, and eac
 - **The landing page film uses bandwidth.** It is static and served from the CDN, so traffic never reaches the API or the database, and repeat visits download nothing. A first visit that watches to the end costs 10 to 15 MB on a desktop and 8 to 10 MB on a phone. Vercel Hobby includes 100 GB a month, roughly 7,000 to 10,000 such visits. For a big launch, serve `public/film` from a host without bandwidth charges (Cloudflare Pages or R2).
 - Render free web services and Neon free projects have no SLA. Move up a tier when uptime becomes a contractual promise.
 - Get a custom domain, authenticate it in Brevo (SPF and DKIM) so mail stops landing in spam, and run a trademark search for the name.
+- Fill in and have a lawyer review the [privacy policy and terms](legal/README.md), then publish them on the website.
 - Have an accountant confirm the payroll rules in the README against the customer's own registrations.
 - Set the customer's state, working week, leave days and holidays in Settings before their first payroll.
 - Neon free keeps only a short point-in-time history. Export `pg_dump` regularly until you are on a paid plan.
