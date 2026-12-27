@@ -2,23 +2,25 @@ import uuid
 import re
 import secrets
 from typing import List, Tuple
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from app.core.clock import today_ist
+from app.core.clock import as_utc, today_ist
 from app.core.security import get_password_hash
+from app.models.audit import AuditEvent
 from app.models.company import Company
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee, EmployeeStatus
 from app.models.leave import LeaveType, LeaveTypeEnum
 from app.models.inquiry import Inquiry
 from app.services.audit_service import record
+from app.services.sign_in_service import turn_off
 from app.services.email_service import email_service
 from app.config import settings
 from app.schemas.super_admin import (
     CompanyProvisionRequest,
     CompanyTenantOut,
+    CompanyUpdateRequest,
     InquiryCreate,
     InquiryOut,
 )
@@ -146,86 +148,105 @@ async def provision_new_tenant(
     return company_out, temp_password
 
 
-async def list_all_tenants(db: AsyncSession) -> List[CompanyTenantOut]:
-    stmt = (
-        select(Company)
-        .options(
-            selectinload(Company.owner).selectinload(Profile.employee),
-            selectinload(Company.employees),
-        )
-        .order_by(Company.created_at.desc())
+def _tenant_query():
+    """Each workspace with its owner's name and headcount, counted by the database instead of loading everyone."""
+    people = (
+        select(func.count())
+        .where(Employee.company_id == Company.id, Employee.status != EmployeeStatus.TERMINATED)
+        .correlate(Company)
+        .scalar_subquery()
     )
-    res = await db.execute(stmt)
-    companies = res.scalars().all()
+    return (
+        select(Company, Profile.email, Employee.first_name, Employee.last_name, people)
+        .outerjoin(Profile, Profile.id == Company.owner_id)
+        .outerjoin(Employee, Employee.user_id == Profile.id)
+    )
 
-    out: List[CompanyTenantOut] = []
-    for c in companies:
-        admin_name = "Admin"
-        admin_email = ""
-        if c.owner:
-            admin_email = c.owner.email
-            if c.owner.employee:
-                admin_name = f"{c.owner.employee.first_name} {c.owner.employee.last_name}".strip()
-            else:
-                admin_name = c.owner.email.split("@")[0].capitalize()
 
-        out.append(
-            CompanyTenantOut(
-                id=c.id,
-                name=c.name,
-                slug=c.slug,
-                domain=c.domain,
-                plan=c.plan or "Growth",
-                adminName=admin_name,
-                adminEmail=admin_email,
-                employeeCount=len(c.employees) if c.employees else 1,
-                status=c.status or ("ACTIVE" if c.is_active else "SUSPENDED"),
-                maxEmployees=c.max_employees,
-                createdAt=c.created_at,
-            )
-        )
-    return out
+def _tenant_out(row) -> CompanyTenantOut:
+    c, email, first, last, people = row
+    return CompanyTenantOut(
+        id=c.id,
+        name=c.name,
+        slug=c.slug,
+        domain=c.domain,
+        plan=c.plan,
+        adminName=f"{first} {last}".strip() if first else "",
+        adminEmail=email or "",
+        employeeCount=people,
+        status=c.status,
+        maxEmployees=c.max_employees,
+        createdAt=c.created_at,
+    )
+
+
+async def list_all_tenants(db: AsyncSession) -> List[CompanyTenantOut]:
+    return [_tenant_out(r) for r in (await db.execute(_tenant_query().order_by(Company.created_at.desc()))).all()]
+
+
+async def _tenant(db: AsyncSession, company_id: str) -> Company:
+    company = await db.get(Company, company_id)
+    if not company:
+        raise ValueError(f"Company {company_id} not found")
+    return company
+
+
+async def _saved(db: AsyncSession, company_id: str) -> CompanyTenantOut:
+    await db.commit()
+    return _tenant_out((await db.execute(_tenant_query().where(Company.id == company_id))).one())
 
 
 async def update_tenant_status(db: AsyncSession, company_id: str, new_status: str, actor: Profile) -> CompanyTenantOut:
-    stmt = (
-        select(Company)
-        .where(Company.id == company_id)
-        .options(
-            selectinload(Company.owner).selectinload(Profile.employee),
-            selectinload(Company.employees),
+    company = await _tenant(db, company_id)
+    if company.status != new_status:
+        company.status = new_status
+        company.is_active = new_status == "ACTIVE"
+        record(db, actor, "workspace", "reactivated this workspace" if company.is_active else "suspended this workspace", company_id=company_id)
+    return await _saved(db, company_id)
+
+
+async def update_tenant(db: AsyncSession, company_id: str, data: CompanyUpdateRequest, actor: Profile) -> CompanyTenantOut:
+    company = await _tenant(db, company_id)
+    limit = data.max_employees if data.max_employees is not None else PLAN_EMPLOYEE_LIMITS[data.plan]
+    changes = [
+        f"{label} from {old} to {new}"
+        for label, old, new in (
+            ("the company name", company.name, data.name.strip()),
+            ("the plan", company.plan, data.plan),
+            ("the employee limit", company.max_employees or "unlimited", limit or "unlimited"),
         )
+        if old != new
+    ]
+    if changes:
+        company.name, company.plan, company.max_employees = data.name.strip(), data.plan, limit
+        record(db, actor, "workspace", f"changed {', '.join(changes)}", company_id=company_id)
+    return await _saved(db, company_id)
+
+
+async def reset_admin_two_step(db: AsyncSession, company_id: str, actor: Profile) -> None:
+    """Nobody inside the company can do this for its owner. The owner's password is still needed, and staff never see it."""
+    company = await _tenant(db, company_id)
+    owner = await db.get(Profile, company.owner_id) if company.owner_id else None
+    if owner and owner.totp_enabled:
+        turn_off(owner)
+        record(db, actor, "workspace", "turned off two-step sign-in for the company admin", company_id=company_id)
+        await db.commit()
+
+
+async def list_platform_activity(db: AsyncSession, limit: int, offset: int) -> list[dict]:
+    """Only what Rostra staff did to workspaces. What happens inside a workspace stays with that company."""
+    stmt = (
+        select(AuditEvent, Company.name)
+        .join(Company, Company.id == AuditEvent.company_id)
+        .where(AuditEvent.action == "workspace")
+        .order_by(AuditEvent.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
-    res = await db.execute(stmt)
-    company = res.scalar_one_or_none()
-    if not company:
-        raise ValueError(f"Company {company_id} not found")
-
-    company.status = new_status
-    company.is_active = (new_status == "ACTIVE")
-    record(db, actor, "workspace", "reactivated this workspace" if company.is_active else "suspended this workspace", company_id=company_id)
-    await db.commit()
-
-    admin_name = "Admin"
-    admin_email = ""
-    if company.owner:
-        admin_email = company.owner.email
-        if company.owner.employee:
-            admin_name = f"{company.owner.employee.first_name} {company.owner.employee.last_name}".strip()
-
-    return CompanyTenantOut(
-        id=company.id,
-        name=company.name,
-        slug=company.slug,
-        domain=company.domain,
-        plan=company.plan,
-        adminName=admin_name,
-        adminEmail=admin_email,
-        employeeCount=len(company.employees) if company.employees else 1,
-        status=company.status,
-        maxEmployees=company.max_employees,
-        createdAt=company.created_at,
-    )
+    return [
+        {"id": e.id, "at": as_utc(e.created_at), "actor": e.actor_name, "action": e.action, "summary": e.summary, "about": name}
+        for e, name in (await db.execute(stmt)).all()
+    ]
 
 
 async def create_inquiry(db: AsyncSession, data: InquiryCreate) -> InquiryOut:

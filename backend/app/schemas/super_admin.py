@@ -37,6 +37,16 @@ class CompanyProvisionResponse(BaseModel):
     temporary_password: str = Field(validation_alias=AliasChoices("temporary_password", "temporaryPassword"), serialization_alias="temporaryPassword")
 
 
+class CompanyUpdateRequest(BaseModel):
+    """`maxEmployees` left out means the plan's own limit."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(min_length=2, max_length=255)
+    plan: Literal["Starter", "Growth", "Enterprise"]
+    max_employees: Optional[int] = Field(default=None, ge=1, validation_alias=AliasChoices("max_employees", "maxEmployees"))
+
+
 class CompanyStatusUpdateRequest(BaseModel):
     status: Literal["ACTIVE", "SUSPENDED", "PENDING_SETUP"]
 

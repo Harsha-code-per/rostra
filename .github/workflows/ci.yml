@@ -25,14 +25,14 @@ jobs:
       - run: uv sync --frozen
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres tests
       - run: uv run ruff check .
+      - name: Build the test database from the migrations, as production is
+        run: uv run alembic upgrade head
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tests
       - name: Tests on Postgres, the production database
         run: uv run pytest -q
         env:
           TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/tests
-      - name: Migrations apply on Postgres
-        run: uv run alembic upgrade head
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/rostra
 
   frontend:
     runs-on: ubuntu-latest

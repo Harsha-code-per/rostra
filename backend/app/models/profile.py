@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 import enum
-from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Enum as SAEnum
+from sqlalchemy import JSON, Column, String, DateTime, Boolean, ForeignKey, Integer, Text, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from app.database import Base
 from app.models.employee import EmployeeStatus
@@ -25,6 +25,10 @@ class Profile(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     must_reset_password = Column(Boolean, default=False, nullable=False)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
+    totp_enabled = Column(Boolean, default=False, nullable=False)
+    totp_secret = Column(Text, nullable=True)  # encrypted, see core/secrets; set but not enabled while setup is unfinished
+    totp_last_step = Column(Integer, nullable=True)  # the last code used, so none works twice
+    recovery_codes = Column(JSON, nullable=True)  # hashes of the unused ones
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 

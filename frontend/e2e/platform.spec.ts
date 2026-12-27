@@ -16,6 +16,13 @@ test("platform owner creates a workspace; suspending it locks the admin out", as
   const password = (await ready.locator("strong.select-all").innerText()).trim();
   await ready.getByRole("button", { name: "Done" }).click();
 
+  await page.getByLabel("Search workspaces").fill(adminEmail);
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await page.getByRole("button", { name: "Edit Suspend Me Ltd" }).click();
+  await page.getByLabel("Plan").selectOption("Enterprise");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("changed the plan from Growth to Enterprise, the employee limit from 100 to unlimited").first()).toBeVisible();
+
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Suspend Suspend Me Ltd" }).click();
   await expect(page.getByRole("button", { name: "Reactivate Suspend Me Ltd" })).toBeVisible();
@@ -24,6 +31,16 @@ test("platform owner creates a workspace; suspending it locks the admin out", as
   await signIn(page, { email: adminEmail, password });
   await expect(page.getByText(/workspace is suspended/i)).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
+});
+
+test("the console has its own address, and customer pages are not on it", async ({ page }) => {
+  const admin = "http://localhost:3100";
+  await page.goto("/platform-admin");
+  await expect(page).toHaveURL(`${admin}/platform-admin/login`);
+  await page.goto(admin);
+  await expect(page).toHaveURL(`${admin}/platform-admin/login`);
+  await page.goto(`${admin}/dashboard/admin`);
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:3100\/login/);
 });
 
 test("non-platform users are turned away from the console", async ({ page }) => {

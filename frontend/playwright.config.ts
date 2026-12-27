@@ -3,6 +3,7 @@ import path from "node:path";
 
 const API = "http://127.0.0.1:8100";
 const WEB = "http://127.0.0.1:3100";
+const ADMIN = "http://localhost:3100"; // the console's own address: same server, another host name
 const backend = path.resolve(__dirname, "../backend");
 
 export default defineConfig({
@@ -28,7 +29,7 @@ export default defineConfig({
         ENVIRONMENT: "development",
         DATABASE_URL: `sqlite+aiosqlite:///${path.join(backend, "e2e.db")}`,
         RATE_LIMIT_ENABLED: "false",
-        CORS_ORIGINS: WEB,
+        CORS_ORIGINS: `${WEB},${ADMIN}`,
       },
     },
     {
@@ -36,7 +37,7 @@ export default defineConfig({
       url: WEB,
       reuseExistingServer: !process.env.CI,
       timeout: 240_000,
-      env: { NEXT_PUBLIC_API_URL: `${API}/api/v1`, NEXT_PUBLIC_SITE_URL: WEB },
+      env: { NEXT_PUBLIC_API_URL: `${API}/api/v1`, NEXT_PUBLIC_SITE_URL: WEB, NEXT_PUBLIC_ADMIN_URL: ADMIN },
     },
   ],
 });

@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database import get_db
-from app.core.security import verify_password, get_password_hash, create_access_token
+from app.core.security import get_password_hash, create_access_token
 from app.core.clock import as_utc, today_ist
 from app.core.limiter import limiter
 from app.core.permissions import MANAGED_ROLES, get_current_user, get_signed_in_user, role_value
@@ -20,8 +20,23 @@ from app.models.reset_token import PasswordResetToken
 from app.services.audit_service import record
 from app.services.payroll_service import headcount, set_salary
 from app.services.email_service import email_service
+from app.services.sign_in_service import (
+    assert_not_guessing,
+    begin_setup,
+    check_second_step,
+    count_failure,
+    finish_setup,
+    password_ok,
+    turn_off,
+    use_code,
+)
 from app.schemas.auth import (
     LoginRequest,
+    RecoveryCodesOut,
+    TwoStepDisableRequest,
+    TwoStepEnableRequest,
+    TwoStepSetupOut,
+    TwoStepSetupRequest,
     PasswordChangeRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
@@ -35,9 +50,24 @@ from app.schemas.auth import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+def _user_out(profile: Profile) -> UserOut:
+    return UserOut(
+        id=profile.id,
+        email=profile.email,
+        role=role_value(profile.role),
+        company_id=profile.company_id,
+        company_name=profile.company.name if profile.company else None,
+        must_reset_password=profile.must_reset_password,
+        is_active=profile.is_active,
+        two_step=profile.totp_enabled,
+        employee=EmployeeSummary.model_validate(profile.employee) if profile.employee else None,
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("10/minute")
 async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(get_db)):
+    assert_not_guessing(req.email)
     stmt = (
         select(Profile)
         .where(Profile.email == req.email.lower())
@@ -46,7 +76,8 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
     result = await db.execute(stmt)
     profile = result.scalar_one_or_none()
 
-    if not profile or not await asyncio.to_thread(verify_password, req.password, profile.password_hash):
+    if not await password_ok(profile, req.password):
+        count_failure(req.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -73,35 +104,12 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
             detail="This one-time password has expired. Use Forgot password to set your own.",
         )
 
-    role_str = role_value(profile.role)
+    await check_second_step(db, profile, req.code)
+
     access_token = create_access_token(
         subject=profile.id,
-        role=role_str,
+        role=role_value(profile.role),
         company_id=profile.company_id,
-    )
-
-    emp_summary = None
-    if profile.employee:
-        emp = profile.employee
-        emp_summary = EmployeeSummary(
-            id=emp.id,
-            employee_id=emp.employee_id,
-            first_name=emp.first_name,
-            last_name=emp.last_name,
-            department=emp.department,
-            designation=emp.designation,
-            avatar_url=emp.avatar_url,
-        )
-
-    user_out = UserOut(
-        id=profile.id,
-        email=profile.email,
-        role=role_str,
-        company_id=profile.company_id,
-        company_name=profile.company.name if profile.company else None,
-        must_reset_password=profile.must_reset_password,
-        is_active=profile.is_active,
-        employee=emp_summary,
     )
 
     return TokenResponse(
@@ -109,7 +117,7 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
         token_type="bearer",
         token=access_token,
         must_reset_password=profile.must_reset_password,
-        user=user_out,
+        user=_user_out(profile),
     )
 
 
@@ -119,18 +127,16 @@ async def change_password(
     current_user: Profile = Depends(get_signed_in_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if not await asyncio.to_thread(verify_password, req.old_password, current_user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Current password verification failed",
-        )
+    await _confirm_password(current_user, req.old_password)
 
     current_user.password_hash = await asyncio.to_thread(get_password_hash, req.new_password)
     current_user.must_reset_password = False
     current_user.password_changed_at = datetime.now(timezone.utc)
 
     await db.commit()
-    return {"message": "Password updated successfully. Previous sessions invalidated."}
+    # Earlier sessions end; this one goes on with a new token.
+    token = create_access_token(subject=current_user.id, role=role_value(current_user.role), company_id=current_user.company_id)
+    return {"message": "Password updated successfully. Previous sessions invalidated.", "access_token": token}
 
 
 @router.post("/forgot-password")
@@ -299,28 +305,44 @@ async def register(
 
 @router.get("/me", response_model=UserOut)
 async def get_me(current_user: Profile = Depends(get_signed_in_user)):
-    role_str = role_value(current_user.role)
-    emp_summary = None
-    if current_user.employee:
-        emp = current_user.employee
-        emp_summary = EmployeeSummary(
-            id=emp.id,
-            employee_id=emp.employee_id,
-            first_name=emp.first_name,
-            last_name=emp.last_name,
-            department=emp.department,
-            designation=emp.designation,
-            avatar_url=emp.avatar_url,
-        )
+    return _user_out(current_user)
 
-    return UserOut(
-        id=current_user.id,
-        email=current_user.email,
-        role=role_str,
-        company_id=current_user.company_id,
-        company_name=current_user.company.name if current_user.company else None,
-        must_reset_password=current_user.must_reset_password,
-        is_active=current_user.is_active,
-        employee=emp_summary,
-    )
 
+async def _confirm_password(profile: Profile, password: str) -> None:
+    assert_not_guessing(profile.email)
+    if not await password_ok(profile, password):
+        count_failure(profile.email)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That password is not right")
+
+
+@router.post("/two-step/setup", response_model=TwoStepSetupOut)
+async def set_up_two_step(req: TwoStepSetupRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Nothing changes at sign-in until a code from the app has been confirmed."""
+    if current_user.totp_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Two-step sign-in is already on")
+    await _confirm_password(current_user, req.password)
+    out = begin_setup(current_user)
+    await db.commit()
+    return out
+
+
+@router.post("/two-step/enable", response_model=RecoveryCodesOut)
+async def enable_two_step(req: TwoStepEnableRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if current_user.totp_enabled or not current_user.totp_secret:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Start the setup again")
+    if not use_code(current_user, req.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right. Check that your phone's clock is set automatically.")
+    codes = finish_setup(current_user)
+    await db.commit()
+    return {"recovery_codes": codes}
+
+
+@router.post("/two-step/disable", status_code=status.HTTP_204_NO_CONTENT)
+async def disable_two_step(req: TwoStepDisableRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if current_user.totp_enabled:
+        await _confirm_password(current_user, req.password)
+        if not use_code(current_user, req.code):
+            count_failure(current_user.email)
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "That code is not right or was already used")
+        turn_off(current_user)
+        await db.commit()

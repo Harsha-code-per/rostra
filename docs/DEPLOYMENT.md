@@ -26,7 +26,8 @@ New **Web Service**, Docker, root directory `backend`. Environment variables:
 | `ENVIRONMENT` | `production` |
 | `DATABASE_URL` | the Neon string |
 | `JWT_SECRET_KEY` | 32+ random characters (`python -c "import secrets;print(secrets.token_urlsafe(48))"`). The API refuses to start without a strong one. |
-| `CORS_ORIGINS` | exactly your web origin, e.g. `https://rostra-web.vercel.app` (no `*`) |
+| `DATA_ENCRYPTION_KEY` | Optional. Encrypts AI keys and two-step secrets in the database. When empty it follows `JWT_SECRET_KEY`. Changing either one makes the stored secrets unreadable: people set up two-step sign-in again and admins re-enter their AI key. |
+| `CORS_ORIGINS` | exactly your web origin, e.g. `https://rostra-web.vercel.app` (no `*`). With a separate console address, both, separated by a comma. |
 | `APP_BASE_URL` | the same web origin (used in emails) |
 | `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | your platform-owner login. Created once on first start; change the password in the app afterwards, then remove these two variables. |
 | `BREVO_API_KEY`, `EMAIL_FROM` | Email through [Brevo](https://www.brevo.com) (free, 300 a day) over HTTPS. Create the key under SMTP & API > API Keys; `EMAIL_FROM` is a sender you verified. **Use this on Render free: it blocks outbound SMTP ports 25, 465 and 587 (and 2525 times out), so SMTP cannot connect there.** |
@@ -46,6 +47,17 @@ Import the repo, root directory `frontend`. Environment variables:
 |---|---|
 | `NEXT_PUBLIC_API_URL` | `https://<your-service>.onrender.com/api/v1` |
 | `NEXT_PUBLIC_SITE_URL` | your public web URL |
+| `NEXT_PUBLIC_ADMIN_URL` | Optional address of the platform console, see below |
+
+### The platform console on its own address
+
+Without a setting, the console is at `/platform-admin` on the website. To give it its own address:
+
+1. In the Vercel project, **Settings > Domains**, add the address: `rostra-admin.vercel.app` (free, if nobody has it) or later `admin.<your domain>`.
+2. Set `NEXT_PUBLIC_ADMIN_URL` to it, with `https://`, and redeploy.
+3. On Render, add it to `CORS_ORIGINS` after a comma.
+
+The console then answers only there, customer pages only on the website, and each has its own session.
 
 ## Before the first paying customer
 
@@ -59,5 +71,6 @@ Import the repo, root directory `frontend`. Environment variables:
 
 ## Operating notes
 
+- Turn on two-step sign-in for the platform owner right after the first sign-in (bottom of the console). If the platform owner loses both the phone and the recovery codes, clear it in the database: `UPDATE profiles SET totp_enabled = false, totp_secret = NULL, recovery_codes = NULL WHERE role = 'SUPER_ADMIN'`.
 - Create customer workspaces from `/platform-admin` (sign in as the platform owner). Suspending a workspace locks everyone in it out immediately.
 - Rate limits are per process (in memory). If you run more than one API instance, move them to Redis.

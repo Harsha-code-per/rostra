@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-97%20passing-3b3bf2" />
-  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-40%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-105%20passing-3b3bf2" />
+  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-42%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
 </p>
@@ -36,7 +36,7 @@ Rostra puts all three on one record. A check-in, an approved leave day and a pay
 |---|---|
 | **Employees** | One-tap check-in and out with a live timer, attendance history and monthly summary, leave balances and requests, payslips by month with a reason for every line and PDF download, profile, and a list of who opened or changed their record |
 | **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory and onboarding with one-time passwords, salaries with a start month, payroll checks and month close, register with CSV export, company settings and holidays, change log, analytics |
-| **Platform owner** | Create customer workspaces with a plan and employee limit, suspend or reactivate a workspace (everyone in it is locked out immediately), triage website inquiries |
+| **Platform owner** | Create customer workspaces, change their name, plan and employee limit, suspend or reactivate a workspace (everyone in it is locked out immediately), triage website inquiries, see what platform staff changed. Can run on its own address |
 
 ## Architecture
 
@@ -67,7 +67,8 @@ flowchart LR
 - **Passwords.** Hashed with bcrypt off the event loop. Reset links use hashed, single-use, expiring tokens. A one-time password opens nothing but the change-password form and expires after 7 days.
 - **Change log.** Changes to people, pay, leave, attendance and settings are saved in the same transaction as the change itself. Opening private details is logged once a day per viewer. There is no API to edit or delete an entry.
 - **Closed months.** Closing payroll stores the payslips. Attendance, leave and pay for that month are then refused until an admin reopens it.
-- **Abuse protection.** Sign-in, forgot-password, reset and the public inquiry form are rate limited.
+- **Two-step sign-in.** Any account can add an authenticator app (TOTP), with eight one-use recovery codes. Each code works once; the key is stored encrypted. HR resets it for an employee who lost their phone, an admin for HR, platform staff for an admin, and each reset is in the change log.
+- **Abuse protection.** Sign-in, forgot-password, reset and the public inquiry form are rate limited by address. Ten wrong passwords or codes lock one account's sign-in for 15 minutes, from any address, and an unknown email behaves the same way.
 - **Safe production defaults.** In production the API refuses to start with a weak `JWT_SECRET_KEY` or a wildcard CORS origin, seeds no demo data, and serves no API docs.
 - **Validated input.** Emails, enums, wage ranges, password length and leave length are validated server-side. The client never decides leave duration.
 
@@ -79,9 +80,9 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 97 pytest tests (security regressions, tenant isolation, payroll rules, month close, leave, change log, migrations), run on Postgres in CI, ruff clean |
+| Backend | 105 pytest tests (security regressions, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
-| End-to-end | 40 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
+| End-to-end | 42 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
 | CI | GitHub Actions runs all of the above, and applies migrations to a Postgres service container |
 
@@ -153,7 +154,7 @@ All routes live under `/api/v1`. Every route except sign-in, password reset and 
 | Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary`, `GET /payroll/register?year=&month=`, `POST /payroll/runs`, `DELETE /payroll/runs/{year}/{month}` |
 | Company | `GET/PUT /company/settings`, `GET/POST /company/holidays`, `DELETE /company/holidays/{day}`, `GET /activity`, `GET /activity/me` |
 | Analytics | `GET /analytics/dashboard` |
-| Platform | `GET/POST /super-admin/companies`, `PATCH /super-admin/companies/{id}/status`, `GET /super-admin/inquiries` |
+| Platform | `GET/POST /super-admin/companies`, `PATCH /super-admin/companies/{id}`, `PATCH .../{id}/status`, `DELETE .../{id}/admin-two-step`, `GET /super-admin/activity`, `GET /super-admin/inquiries` |
 | Public | `POST /inquiries`, `GET /health` |
 
 ## Payroll rules
@@ -197,7 +198,7 @@ Status of the product, not a promise of dates.
 backend/
   app/api         HTTP routes             app/services   business logic
   app/models      SQLAlchemy models       app/core       auth, permissions, rate limits
-  alembic         migrations (head 0007)  tests          pytest suite
+  alembic         migrations (head 0008)  tests          pytest suite
 frontend/
   app             pages (App Router)      lib/api.ts     the only module that calls the API
   components      UI and landing film     e2e            Playwright + axe tests

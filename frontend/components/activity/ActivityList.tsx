@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ACTIVITY_PAGE, RostraApi } from "@/lib/api";
+import { ACTIVITY_PAGE, RostraApi, type ActivityScope } from "@/lib/api";
 import type { ActivityEvent } from "@/lib/types";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
-/** The change log: everything in the company, or only what concerns the signed-in person. */
-export function ActivityList({ scope }: { scope: "company" | "me" }) {
+/** The change log: everything in the company, only what concerns the signed-in person, or what Rostra staff did to workspaces. */
+export function ActivityList({ scope }: { scope: ActivityScope }) {
   const [events, setEvents] = useState<ActivityEvent[] | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function ActivityList({ scope }: { scope: "company" | "me" }) {
           <li key={e.id} className="py-3 flex flex-wrap justify-between gap-x-6 gap-y-1">
             <span className="text-slate-800 min-w-0">
               <strong className="text-slate-900">{e.actor}</strong> {e.summary}
-              {scope === "company" && e.about && <span className="text-slate-600"> ({e.about})</span>}
+              {scope !== "me" && e.about && <span className="text-slate-600"> ({e.about})</span>}
             </span>
             <time dateTime={e.at} className="text-slate-600 whitespace-nowrap">{when(e.at)}</time>
           </li>

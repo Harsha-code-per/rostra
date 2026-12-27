@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     RESET_TOKEN_EXPIRE_MINUTES: int = 60
     TEMP_PASSWORD_EXPIRE_DAYS: int = 7
 
+    # Encrypts AI keys and two-step secrets in the database. Empty: derived from JWT_SECRET_KEY, so changing that key
+    # makes them unreadable (people set up two-step again, admins re-enter the AI key).
+    DATA_ENCRYPTION_KEY: str = ""
+
+    # Header in which the hosting provider reports the visitor's address, if it overwrites whatever a visitor sends.
+    CLIENT_IP_HEADER: str = ""
+
     # First platform owner, created at startup if no SUPER_ADMIN exists (production bootstrap)
     SUPER_ADMIN_EMAIL: str = ""
     SUPER_ADMIN_PASSWORD: str = ""
