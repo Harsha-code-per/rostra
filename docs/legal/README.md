@@ -11,7 +11,7 @@
 2. Registered address, a contact email, and a named person for privacy questions and complaints.
 3. The regions chosen at Neon and Render, for the list of service providers.
 4. Prices, billing, taxes, and which city's courts apply.
-5. How long data stays after a customer leaves. The drafts say 30 days to export, then deletion. **The console can only suspend a workspace today; deleting one has to be done in the database.**
+5. How long data stays after a customer leaves. The drafts say 30 days to export, then deletion. An admin can download everything under Settings, and Rostra staff can delete a suspended workspace in the console. Database backups at Neon keep deleted rows a little longer.
 
 ## Questions for the lawyer
 

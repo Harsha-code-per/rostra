@@ -508,6 +508,14 @@ async def set_salary(
     return current
 
 
+def start_salary(db: AsyncSession, actor: Profile, employee: Employee, wage: float) -> None:
+    """The first salary of someone who was just added. Anyone who may already have one goes through set_salary."""
+    start, amount = max(today_ist(), employee.joining_date).replace(day=1), money(wage)
+    for model in (SalaryRevision, SalaryStructure):
+        db.add(model(company_id=employee.company_id, employee_id=employee.id, effective_from=start, wage=amount, tds=ZERO))
+    record(db, actor, "salary", f"set the monthly wage to {inr(amount)} from {start:%B %Y}", employee)
+
+
 async def headcount(db: AsyncSession, company_id: str) -> int:
     """People still working here; leavers do not use up the plan."""
     stmt = select(func.count()).select_from(Employee).where(Employee.company_id == company_id, Employee.status != EmployeeStatus.TERMINATED)

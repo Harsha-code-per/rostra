@@ -101,10 +101,17 @@ async def load_person(db: AsyncSession, user_id: str, issued_at: Optional[int]) 
     return user
 
 
-async def get_current_user(user: Profile = Depends(get_signed_in_user)) -> Profile:
+async def get_user_with_password(user: Profile = Depends(get_signed_in_user)) -> Profile:
     """Everyone except people still on their one-time password, who may only set a new one."""
     if user.must_reset_password:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Set your own password first, then sign in again.")
+    return user
+
+
+async def get_current_user(user: Profile = Depends(get_user_with_password)) -> Profile:
+    """Also leaves out people who still have to set up the two-step sign-in their company requires."""
+    if user.owes_two_step:
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Your company requires two-step sign-in. Set it up to go on.")
     return user
 
 

@@ -2,11 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Copy, IndianRupee, Edit3, KeyRound, Plus, Search } from "lucide-react";
+import { Copy, IndianRupee, Edit3, KeyRound, Plus, Search, Upload } from "lucide-react";
 import { RostraApi, type NewEmployeeInput } from "@/lib/api";
 import type { Employee } from "@/lib/types";
 import { formatCurrency, todayInIndia } from "@/lib/utils";
 import { EmployeeEditDrawer } from "@/components/employees/EmployeeEditDrawer";
+import { ImportDialog } from "@/components/employees/ImportDialog";
 import { SalaryStructureEditor, type SalaryTarget } from "@/components/payroll/SalaryStructureEditor";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { Dialog } from "@/components/shared/Dialog";
@@ -84,6 +85,7 @@ export default function AdminEmployeesPage() {
   const [editing, setEditing] = useState<Employee | null>(null);
   const [salaryFor, setSalaryFor] = useState<SalaryTarget | null>(null);
   const [onboarding, setOnboarding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [credentials, setCredentials] = useState<{ employee: Employee; pass: string } | null>(null);
 
   const load = useCallback(() => {
@@ -120,9 +122,14 @@ export default function AdminEmployeesPage() {
           <h1 className="text-xl sm:text-2xl font-bold font-heading text-slate-900">Employees</h1>
           <p className="text-sm text-slate-600">{employees ? `${employees.length} people` : "Loading…"}</p>
         </div>
+        <div className="flex flex-wrap gap-2.5">
+        <button onClick={() => setImporting(true)} disabled={!employees} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">
+          <Upload className="w-4 h-4" aria-hidden="true" /> Import
+        </button>
         <button onClick={() => setOnboarding(true)} disabled={!employees} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">
           <Plus className="w-4 h-4" aria-hidden="true" /> Onboard employee
         </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-end gap-3 p-4 rounded-3xl bg-white border border-slate-200">
@@ -186,6 +193,7 @@ export default function AdminEmployeesPage() {
         )}
       </div>
 
+      {importing && <ImportDialog onClose={() => setImporting(false)} onImported={load} />}
       {onboarding && (
         <OnboardDialog
           code={nextEmployeeCode(employees ?? [])}

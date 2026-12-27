@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Download, Plus, Trash2 } from "lucide-react";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { CompanySettings, CompanySettingsView, Holiday } from "@/lib/types";
@@ -80,8 +80,8 @@ function Holidays({ initial, canEdit }: { initial: Holiday[]; canEdit: boolean }
 function SettingsForm({ initial, canEdit }: { initial: CompanySettingsView; canEdit: boolean }) {
   const { states } = initial;
   const [s, setS] = useState<CompanySettings>(() => {
-    const { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, leaveDays } = initial;
-    return { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, leaveDays };
+    const { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays } = initial;
+    return { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays };
   });
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof CompanySettings>(key: K, value: CompanySettings[K]) => setS((p) => ({ ...p, [key]: value }));
@@ -100,7 +100,7 @@ function SettingsForm({ initial, canEdit }: { initial: CompanySettingsView; canE
     }
   };
 
-  const check = (key: "pfEnabled" | "pfCapped" | "esiEnabled", text: string, hint: string, disabled = false) => (
+  const check = (key: "pfEnabled" | "pfCapped" | "esiEnabled" | "requireTwoStep", text: string, hint: string, disabled = false) => (
     <label className="flex gap-3 text-sm">
       <input type="checkbox" checked={s[key]} disabled={disabled} onChange={(e) => set(key, e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-slate-900" />
       <span><strong className="block text-slate-900">{text}</strong><span className="text-slate-600">{hint}</span></span>
@@ -158,9 +158,37 @@ function SettingsForm({ initial, canEdit }: { initial: CompanySettingsView; canE
             {check("esiEnabled", "We are registered for ESI", "Deducted for people whose pay without HRA is ₹21,000 a month or less.")}
           </div>
         </section>
+
+        <section aria-labelledby="signin" className={card}>
+          <h2 id="signin" className="font-bold text-slate-900 mb-4">Sign-in</h2>
+          {check("requireTwoStep", "Everyone needs two-step sign-in", "A password and a code from their phone. People without it, you included, set it up the next time they use Rostra.")}
+        </section>
         {canEdit && <div><button type="submit" className={primary}>{busy ? "Saving…" : "Save settings"}</button></div>}
       </fieldset>
     </form>
+  );
+}
+
+function ExportData() {
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const url = URL.createObjectURL(await RostraApi.exportCompany());
+      Object.assign(document.createElement("a"), { href: url, download: "rostra-company-data.zip" }).click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not prepare the download");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="export" className={card}>
+      <h2 id="export" className="font-bold text-slate-900">Your data</h2>
+      <p className="text-sm text-slate-600 mb-4">Everything Rostra holds for your company, as spreadsheets: people, attendance, leave, pay, payslips and the change log. It contains everyone&rsquo;s private details, so keep it safe. The change log shows who downloaded it.</p>
+      <button onClick={download} disabled={busy} className={primary}><Download className="w-4 h-4" aria-hidden="true" /> {busy ? "Preparing…" : "Download all data"}</button>
+    </section>
   );
 }
 
@@ -186,6 +214,7 @@ export default function SettingsPage() {
       {view && <Holidays initial={view.holidays} canEdit={canEdit} />}
       {canEdit && <AiSettings />}
       {canEdit && <AppAccessSettings />}
+      {canEdit && <ExportData />}
     </div>
   );
 }

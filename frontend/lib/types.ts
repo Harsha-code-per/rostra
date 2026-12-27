@@ -32,6 +32,12 @@ export interface Employee {
   ptExempt: boolean;
 }
 
+export interface ImportResult {
+  people: { line: number; name: string; email: string; employeeId: string; joiningDate: string | null; wage: number | null; problems: string[]; link: string | null }[];
+  saved: boolean;
+  emailed: boolean;
+}
+
 export interface AttendanceRecord {
   id: string;
   employeeId: string;
@@ -114,6 +120,8 @@ export interface UserSession {
   employee: Employee;
   token: string;
   mustChangePassword?: boolean;
+  /** The company requires two-step sign-in and this person has not set it up. */
+  mustSetUpTwoStep?: boolean;
   companyId?: string;
   companyName?: string;
 }
@@ -193,6 +201,7 @@ export interface CompanySettings {
   pfEnabled: boolean;
   pfCapped: boolean;
   esiEnabled: boolean;
+  requireTwoStep: boolean;
   leaveDays: Record<"PAID" | "SICK" | "CASUAL", number>;
 }
 

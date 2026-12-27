@@ -27,6 +27,7 @@ class CompanySettings(BaseModel):
     pf_enabled: bool
     pf_capped: bool
     esi_enabled: bool
+    require_two_step: bool
     leave_days: Dict[Literal["PAID", "SICK", "CASUAL"], int]
 
 

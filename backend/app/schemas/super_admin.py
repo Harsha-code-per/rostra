@@ -47,6 +47,10 @@ class CompanyUpdateRequest(BaseModel):
     max_employees: Optional[int] = Field(default=None, ge=1, validation_alias=AliasChoices("max_employees", "maxEmployees"))
 
 
+class CompanyDeleteRequest(BaseModel):
+    name: str  # typed by hand, so the wrong workspace is not deleted by accident
+
+
 class CompanyStatusUpdateRequest(BaseModel):
     status: Literal["ACTIVE", "SUSPENDED", "PENDING_SETUP"]
 

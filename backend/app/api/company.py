@@ -1,7 +1,7 @@
 from datetime import date
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from app.models.leave import LeaveType, LeaveTypeEnum
 from app.models.profile import Profile
 from app.schemas.company import AuditEventOut, CompanySettings, CompanySettingsOut, HolidayIn, HolidayOut
 from app.services.audit_service import list_events, record
+from app.services.export_service import export_company
 from app.services.leave_service import get_or_create_leave_type
 
 router = APIRouter(tags=["Company settings"])
@@ -51,7 +52,7 @@ async def update_settings(req: CompanySettings, current_user: Profile = Depends(
     for field, value in req.model_dump(exclude={"leave_days"}).items():
         if getattr(company, field) != value:
             setattr(company, field, value)
-            changed.append(field.replace("_", " ").replace("pf", "PF").replace("esi", "ESI"))
+            changed.append(field.replace("_", " ").replace("pf", "PF").replace("esi", "ESI").replace("require two step", "required two-step sign-in"))
     for name, allowance in req.leave_days.items():
         leave_type = (await db.execute(select(LeaveType).where(LeaveType.company_id == company.id, LeaveType.name == LeaveTypeEnum(name)))).scalar_one_or_none()
         leave_type = leave_type or await get_or_create_leave_type(db, company.id, LeaveTypeEnum(name))
@@ -62,6 +63,14 @@ async def update_settings(req: CompanySettings, current_user: Profile = Depends(
         record(db, current_user, "settings", f"changed company settings: {', '.join(changed)}")
     await db.commit()
     return await _settings(db, company)
+
+
+@router.get("/company/export", response_class=Response)
+async def export_data(current_user: Profile = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
+    data = await export_company(db, current_user.company)
+    record(db, current_user, "viewed", "downloaded all company data, which includes everyone's contact details and pay")
+    await db.commit()
+    return Response(data, media_type="application/zip")
 
 
 @router.get("/company/holidays", response_model=List[HolidayOut])

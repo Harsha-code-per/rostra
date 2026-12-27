@@ -13,7 +13,7 @@ from app.database import get_db
 from app.core.security import get_password_hash, create_access_token
 from app.core.clock import as_utc, today_ist
 from app.core.limiter import limiter
-from app.core.permissions import MANAGED_ROLES, get_current_user, get_signed_in_user, role_value
+from app.core.permissions import MANAGED_ROLES, get_current_user, get_signed_in_user, get_user_with_password, role_value
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee
 from app.models.reset_token import PasswordResetToken
@@ -60,6 +60,7 @@ def _user_out(profile: Profile) -> UserOut:
         must_reset_password=profile.must_reset_password,
         is_active=profile.is_active,
         two_step=profile.totp_enabled,
+        must_set_up_two_step=profile.owes_two_step,
         employee=EmployeeSummary.model_validate(profile.employee) if profile.employee else None,
     )
 
@@ -316,7 +317,7 @@ async def _confirm_password(profile: Profile, password: str) -> None:
 
 
 @router.post("/two-step/setup", response_model=TwoStepSetupOut)
-async def set_up_two_step(req: TwoStepSetupRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def set_up_two_step(req: TwoStepSetupRequest, current_user: Profile = Depends(get_user_with_password), db: AsyncSession = Depends(get_db)):
     """Nothing changes at sign-in until a code from the app has been confirmed."""
     if current_user.totp_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, "Two-step sign-in is already on")
@@ -327,7 +328,7 @@ async def set_up_two_step(req: TwoStepSetupRequest, current_user: Profile = Depe
 
 
 @router.post("/two-step/enable", response_model=RecoveryCodesOut)
-async def enable_two_step(req: TwoStepEnableRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def enable_two_step(req: TwoStepEnableRequest, current_user: Profile = Depends(get_user_with_password), db: AsyncSession = Depends(get_db)):
     if current_user.totp_enabled or not current_user.totp_secret:
         raise HTTPException(status.HTTP_409_CONFLICT, "Start the setup again")
     if not use_code(current_user, req.code):
@@ -338,7 +339,9 @@ async def enable_two_step(req: TwoStepEnableRequest, current_user: Profile = Dep
 
 
 @router.post("/two-step/disable", status_code=status.HTTP_204_NO_CONTENT)
-async def disable_two_step(req: TwoStepDisableRequest, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def disable_two_step(req: TwoStepDisableRequest, current_user: Profile = Depends(get_user_with_password), db: AsyncSession = Depends(get_db)):
+    if current_user.company and current_user.company.require_two_step:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your company requires two-step sign-in, so it cannot be turned off")
     if current_user.totp_enabled:
         await _confirm_password(current_user, req.password)
         if not use_code(current_user, req.code):

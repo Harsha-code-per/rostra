@@ -68,6 +68,35 @@ function EditDialog({ company, onClose, onDone }: { company: CompanyTenant; onCl
   );
 }
 
+function DeleteDialog({ company, onClose, onDone }: { company: CompanyTenant; onClose: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await RostraApi.deleteCompany(company.id, typed);
+      toast.success(`${company.name} was deleted`);
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete the workspace");
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Delete ${company.name}?`} description="This cannot be undone." onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-3.5 text-sm text-slate-800">
+        <p>The {company.employeeCount} accounts, attendance, leave, payslips and the change log are removed for good. If the company wants a copy, reactivate the workspace first and ask its admin to download it under Settings.</p>
+        {field("del-name", `Type ${company.name} to confirm`, <input id="del-name" required autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} className={inputClass} />)}
+        <div className="flex justify-end gap-2.5 mt-2">
+          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-sm focus-visible:outline-2 focus-visible:outline-cyan-600">Cancel</button>
+          <button type="submit" disabled={busy || typed.trim() !== company.name} className="px-5 py-2.5 rounded-xl bg-rose-800 hover:bg-rose-900 disabled:opacity-60 text-white font-bold text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600">{busy ? "Deleting…" : "Delete for good"}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function ProvisionDialog({ prefill, onClose, onDone }: { prefill: Prefill; onClose: () => void; onDone: (c: CompanyTenant, pass: string) => void }) {
   const [f, setF] = useState({ name: prefill.name, adminName: prefill.adminName, adminEmail: prefill.adminEmail, plan: prefill.plan, maxEmployees: "" });
   const [busy, setBusy] = useState(false);
@@ -113,6 +142,7 @@ export default function PlatformAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [editing, setEditing] = useState<CompanyTenant | null>(null);
+  const [deleting, setDeleting] = useState<CompanyTenant | null>(null);
   const [search, setSearch] = useState("");
   const [version, setVersion] = useState(0); // bumped after each change, so the history reloads
   const [created, setCreated] = useState<{ company: CompanyTenant; pass: string } | null>(null);
@@ -219,7 +249,7 @@ export default function PlatformAdminPage() {
                     <td className="py-3.5">{c.plan}</td>
                     <td className="py-3.5 font-mono">{c.employeeCount}{c.maxEmployees ? ` / ${c.maxEmployees}` : ""}</td>
                     <td className="py-3.5"><span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-rose-50 text-rose-800 border-rose-300"}`}>{c.status.replace("_", " ")}</span></td>
-                    <td className="py-3.5 px-6 text-right whitespace-nowrap"><button onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`} className="mr-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">Edit</button><button onClick={() => toggle(c)} aria-label={`${c.status === "SUSPENDED" ? "Reactivate" : "Suspend"} ${c.name}`} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">{c.status === "SUSPENDED" ? "Reactivate" : "Suspend"}</button></td>
+                    <td className="py-3.5 px-6 text-right whitespace-nowrap"><button onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`} className="mr-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">Edit</button><button onClick={() => toggle(c)} aria-label={`${c.status === "SUSPENDED" ? "Reactivate" : "Suspend"} ${c.name}`} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">{c.status === "SUSPENDED" ? "Reactivate" : "Suspend"}</button>{c.status === "SUSPENDED" && <button onClick={() => setDeleting(c)} aria-label={`Delete ${c.name}`} className="ml-2 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-900 font-semibold text-xs focus-visible:outline-2 focus-visible:outline-cyan-600">Delete</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -260,6 +290,7 @@ export default function PlatformAdminPage() {
       </main>
 
       {editing && <EditDialog company={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
+      {deleting && <DeleteDialog company={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); load(); }} />}
       {prefill && <ProvisionDialog prefill={prefill} onClose={() => setPrefill(null)} onDone={(company, pass) => { setPrefill(null); setCreated({ company, pass }); load(); }} />}
       {created && (
         <Dialog title="Workspace ready" description="Send these details to the admin. The password is shown once." onClose={() => setCreated(null)}>

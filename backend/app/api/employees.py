@@ -6,15 +6,16 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.core.clock import today_ist
-from app.core.permissions import MANAGED_ROLES, get_current_user, may_manage, role_value
+from app.core.permissions import MANAGED_ROLES, get_current_user, may_manage, require_roles, role_value
 from app.models.profile import Profile
 from app.models.employee import Employee, EmployeeStatus
 from app.services.audit_service import record, record_view
 from app.services.calendar_service import assert_months_open
+from app.services.import_service import import_people
 from app.services.leave_service import sync_leave_status
 from app.services.payroll_service import headcount, set_salary
 from app.services.sign_in_service import turn_off
-from app.schemas.employee import EmployeeOut, EmployeeUpdate
+from app.schemas.employee import EmployeeOut, EmployeeUpdate, ImportOut, ImportRequest
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
 
@@ -129,6 +130,12 @@ async def list_employees(
         )
         for e in employees
     ]
+
+
+@router.post("/import", response_model=ImportOut)
+async def import_from_spreadsheet(req: ImportRequest, current_user: Profile = Depends(require_roles(["ADMIN", "HR"])), db: AsyncSession = Depends(get_db)):
+    """Without `save` it only checks the file. With `save` it adds everyone, or nobody when something is wrong."""
+    return await import_people(db, current_user, req.csv, req.save)
 
 
 @router.get("/{id_or_emp_id}", response_model=EmployeeOut)

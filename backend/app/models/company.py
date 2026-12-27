@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, DateTime, Boolean, Date, ForeignKey, Integer, Text, UniqueConstraint
+from sqlalchemy import Column, String, DateTime, Boolean, Date, ForeignKey, Integer, Text, UniqueConstraint, false
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -23,6 +23,7 @@ class Company(Base):
     pf_capped = Column(Boolean, default=True, nullable=False)  # contribute on wages up to the statutory ceiling only
     esi_enabled = Column(Boolean, default=False, nullable=False)
     app_access = Column(String(10), default="OFF", server_default="OFF", nullable=False)  # who may connect their own AI assistant: OFF, STAFF or EVERYONE
+    require_two_step = Column(Boolean, default=False, server_default=false(), nullable=False)
     owner_id = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL", name="fk_company_owner", use_alter=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

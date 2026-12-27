@@ -22,6 +22,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       ? "/login"
       : user.mustChangePassword
         ? "/force-password-reset"
+        : user.mustSetUpTwoStep
+          ? "/set-up-two-step"
         : user.role === "SUPER_ADMIN"
           ? "/platform-admin"
           : isAdminArea && !isStaff

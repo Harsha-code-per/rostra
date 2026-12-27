@@ -95,6 +95,7 @@ class UserOut(BaseModel):
     must_reset_password: bool = False
     is_active: bool = True
     two_step: bool = False
+    must_set_up_two_step: bool = False
     employee: Optional[EmployeeSummary] = None
 
 
