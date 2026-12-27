@@ -1,5 +1,8 @@
 import type {
   ActivityEvent,
+  AiConnection,
+  AiSettings,
+  AssistantReply,
   AttendanceRecord,
   AttendanceStatus,
   CompanyInquiry,
@@ -14,6 +17,7 @@ import type {
   PayBreakdown,
   PayrollRegister,
   Payslip,
+  PreparedChange,
   UserSession,
 } from "./types";
 
@@ -22,6 +26,10 @@ const SESSION_KEY = "rostra_session";
 export const UNAUTHORIZED_EVENT = "rostra:unauthorized";
 // Render's free tier sleeps when idle; the first request can take ~50s to wake it.
 const REQUEST_TIMEOUT_MS = 60_000;
+// The server gives the AI provider 90 seconds.
+const AI_TIMEOUT_MS = 100_000;
+/** Sent when an admin connects or removes the AI provider, so the button appears or goes at once. */
+export const ASSISTANT_CHANGED = "rostra:assistant";
 
 // shortcut: JWT lives in localStorage (readable by XSS); move to an httpOnly cookie once API and app share a domain.
 export function getAuthToken(): string | null {
@@ -56,9 +64,9 @@ function errorMessage(body: Json, fallback: string): string {
 
 async function request<T>(
   path: string,
-  opts: { method?: string; body?: unknown; auth?: boolean } = {}
+  opts: { method?: string; body?: unknown; auth?: boolean; timeout?: number } = {}
 ): Promise<T> {
-  const { method = "GET", body, auth = true } = opts;
+  const { method = "GET", body, auth = true, timeout = REQUEST_TIMEOUT_MS } = opts;
   const token = auth ? getAuthToken() : null;
   const init: RequestInit = {
     method,
@@ -67,7 +75,7 @@ async function request<T>(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   };
 
   let res: Response;
@@ -529,6 +537,35 @@ export class RostraApi {
   static async getActivity(scope: ActivityScope, offset = 0): Promise<ActivityEvent[]> {
     const path = { company: "/activity", me: "/activity/me", platform: "/super-admin/activity" }[scope];
     return request(`${path}?limit=${ACTIVITY_PAGE}&offset=${offset}`);
+  }
+
+  // ---- AI assistant -----------------------------------------------------
+  static async getAssistant(): Promise<{ available: boolean; provider: string | null }> {
+    return request("/assistant");
+  }
+
+  static async askAssistant(messages: { role: "user" | "assistant"; content: string }[]): Promise<AssistantReply> {
+    return request("/assistant/chat", { method: "POST", body: { messages }, timeout: AI_TIMEOUT_MS });
+  }
+
+  static async confirmChange({ tool, args }: PreparedChange): Promise<void> {
+    await request("/assistant/changes", { method: "POST", body: { tool, args } });
+  }
+
+  static async getAiSettings(): Promise<AiSettings> {
+    return camel(await request("/company/ai"));
+  }
+
+  static async listAiModels(address: { provider: string; baseUrl: string | null; key: string | null }): Promise<string[]> {
+    return request("/company/ai/models", { method: "POST", body: snake(address), timeout: AI_TIMEOUT_MS });
+  }
+
+  static async connectAi(connection: { provider: string; baseUrl: string | null; key: string | null; model: string; audience: AiConnection["audience"] }): Promise<AiConnection> {
+    return camel(await request("/company/ai", { method: "PUT", body: snake(connection), timeout: AI_TIMEOUT_MS }));
+  }
+
+  static async disconnectAi(): Promise<void> {
+    await request("/company/ai", { method: "DELETE" });
   }
 
   // ---- notifications ----------------------------------------------------

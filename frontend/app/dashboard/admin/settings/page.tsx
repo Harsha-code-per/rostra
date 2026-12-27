@@ -7,6 +7,7 @@ import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { CompanySettings, CompanySettingsView, Holiday } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { AiSettings } from "@/components/assistant/AiSettings";
 import { inputClass } from "@/components/shared/AuthShell";
 
 const card = "p-6 rounded-3xl bg-white border border-slate-200";
@@ -183,6 +184,7 @@ export default function SettingsPage() {
       {!view && !error && <p role="status" className="text-sm text-slate-600">Loading…</p>}
       {view && <SettingsForm initial={view} canEdit={canEdit} />}
       {view && <Holidays initial={view.holidays} canEdit={canEdit} />}
+      {canEdit && <AiSettings />}
     </div>
   );
 }
