@@ -10,6 +10,13 @@ async def test_health_check(client: AsyncClient):
     assert data["status"] == "healthy"
 
 
+async def test_health_check_works_without_the_database(client: AsyncClient, monkeypatch):
+    """Regression: a query on every check kept Neon awake until its free compute hours ran out."""
+    monkeypatch.setattr("app.main.engine", None)
+    assert (await client.get("/health")).status_code == 200
+    assert (await client.get("/health/database")).status_code == 503
+
+
 @pytest.mark.asyncio
 async def test_login_and_auth_flow(client: AsyncClient):
     # 1. Login as Alex Rivera (Employee)
