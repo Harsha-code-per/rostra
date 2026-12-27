@@ -1,6 +1,6 @@
 import json
 from typing import List, Union
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Encrypts AI keys and two-step secrets in the database. Empty: derived from JWT_SECRET_KEY, so changing that key
     # makes them unreadable (people set up two-step again, admins re-enter the AI key).
     DATA_ENCRYPTION_KEY: str = ""
+
+    # This API's own public address, which AI assistants connect to. Render sets RENDER_EXTERNAL_URL by itself.
+    API_PUBLIC_URL: str = Field(default="http://localhost:8000", validation_alias=AliasChoices("API_PUBLIC_URL", "RENDER_EXTERNAL_URL"))
 
     # Header in which the hosting provider reports the visitor's address, if it overwrites whatever a visitor sends.
     CLIENT_IP_HEADER: str = ""

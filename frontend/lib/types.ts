@@ -201,6 +201,47 @@ export interface CompanySettingsView extends CompanySettings {
   states: { code: string; name: string; professionalTax: "calculated" | "none" | "unsupported" }[];
 }
 
+export interface AiConnection {
+  provider: string;
+  baseUrl: string | null;
+  model: string;
+  keyHint: string;
+  audience: "EVERYONE" | "STAFF";
+}
+
+export interface AiSettings {
+  connection: AiConnection | null;
+  providers: { id: string; name: string }[];
+}
+
+/** Something the assistant wants to do. It happens only when the person confirms. */
+export interface PreparedChange {
+  tool: string;
+  args: Record<string, unknown>;
+  text: string;
+}
+
+export interface AssistantReply {
+  text: string;
+  used: string[];
+  changes: PreparedChange[];
+}
+
+export interface ConnectPreview {
+  app: string;
+  sendsTo: string;
+  wantsChange: boolean;
+  allowed: boolean;
+}
+
+export interface MyConnections {
+  allowed: boolean;
+  address: string;
+  connections: { id: string; app: string; mayChange: boolean; connectedAt: string; lastUsedAt: string | null }[];
+}
+
+export type AppAccess = "OFF" | "STAFF" | "EVERYONE";
+
 export interface ActivityEvent {
   id: string;
   at: string;

@@ -61,6 +61,16 @@ export default function TrustPage() {
           </section>
 
           <section>
+            <h2>What does the AI get to see?</h2>
+            <div>
+              <p>Nothing, until your admin turns it on. Then an assistant sees what the person asking may see, and no more. An employee cannot get a colleague’s salary out of it, because Rostra never hands it over to the AI in the first place.</p>
+              <p>You choose the AI provider and use your own account with it. The question and the data needed to answer it go there. We don’t store the conversation. We encrypt your key and never show it again.</p>
+              <p>People can also connect an assistant of their own, such as Claude, if you allow it. It can only read unless they tick otherwise, and they can cut it off at any time. When HR looks at a payslip through an assistant, the log says so.</p>
+              <p>In Rostra itself, the assistant can prepare a leave request or an approval. Nothing happens until the person presses Confirm.</p>
+            </div>
+          </section>
+
+          <section>
             <h2>What happens when someone leaves?</h2>
             <div>
               <p>HR sets their last working day. Their open session stops working and they can’t sign in again. Their records stay with you.</p>

@@ -13,6 +13,7 @@ from app.database import engine, Base
 from app.api.router import api_router
 from app.bootstrap import bootstrap_super_admin
 from app.core.limiter import limiter
+from app.mcp_server import attach, mcp_app
 from app.seed import seed_database
 
 
@@ -25,7 +26,8 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         await seed_database()
-    yield
+    async with mcp_app.router.lifespan_context(mcp_app):
+        yield
     await engine.dispose()
 
 
@@ -66,6 +68,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 # Mount API Router
 app.include_router(api_router, prefix=settings.API_V1_STR)
+attach(app)
 
 
 @app.get("/", tags=["Health"])

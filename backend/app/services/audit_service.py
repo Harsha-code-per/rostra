@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, time
 from typing import Optional
 
@@ -8,6 +10,19 @@ from app.core.clock import IST, as_utc, today_ist
 from app.models.audit import AuditEvent
 from app.models.employee import Employee
 from app.models.profile import Profile
+
+
+_through: ContextVar[str] = ContextVar("through", default="")
+
+
+@contextmanager
+def acting_through(app: str):
+    """Entries made inside say which assistant the person used."""
+    token = _through.set(f" through {app}")
+    try:
+        yield
+    finally:
+        _through.reset(token)
 
 
 def actor_name(actor: Profile) -> str:
@@ -24,7 +39,7 @@ def record(db: AsyncSession, actor: Profile, action: str, summary: str, subject:
             actor_name=actor_name(actor),
             subject_id=subject.id if subject else None,
             action=action,
-            summary=summary,
+            summary=summary + _through.get(),
         )
     )
 
@@ -38,7 +53,7 @@ async def record_view(db: AsyncSession, actor: Profile, summary: str, subject: O
         .where(
             AuditEvent.actor_id == actor.id,
             AuditEvent.action == "viewed",
-            AuditEvent.summary == summary,
+            AuditEvent.summary == summary + _through.get(),
             AuditEvent.subject_id == (subject.id if subject else None),
             AuditEvent.created_at >= datetime.combine(today_ist(), time.min, IST),
         )

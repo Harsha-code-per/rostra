@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { PanelLeftOpen } from "lucide-react";
+import { Assistant } from "@/components/assistant/Assistant";
 import { NotificationBell } from "./NotificationBell";
 
 function useNow() {
@@ -36,7 +37,10 @@ export function TopStrip({ onOpenMenu }: { onOpenMenu: () => void }) {
           )}
         </p>
       </div>
-      <NotificationBell />
+      <div className="flex items-center gap-2">
+        <Assistant />
+        <NotificationBell />
+      </div>
     </div>
   );
 }

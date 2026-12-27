@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-105%20passing-3b3bf2" />
-  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-42%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-136%20passing-3b3bf2" />
+  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-47%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
 </p>
@@ -28,6 +28,7 @@ Rostra puts all three on one record. A check-in, an approved leave day and a pay
 - **Built for Indian payroll first.** Provident fund with its dated ceiling, ESI, and professional tax by state, worked out from the days actually worked.
 - **It shows its working.** Every payslip line says why it is that amount, and every person can see who opened or changed their record.
 - **Multi-tenant from day one.** Companies are isolated workspaces with their own admins, HR staff and employees. A platform console provisions and suspends them.
+- **AI on the customer's terms.** An optional assistant runs on the company's own AI key, from any provider. Claude and coding agents can connect over MCP. Both see only what the person asking may see.
 - **Honest about what it does.** Rostra calculates payroll and exports it. It does not move money.
 
 ## What it does
@@ -37,6 +38,20 @@ Rostra puts all three on one record. A check-in, an approved leave day and a pay
 | **Employees** | One-tap check-in and out with a live timer, attendance history and monthly summary, leave balances and requests, payslips by month with a reason for every line and PDF download, profile, and a list of who opened or changed their record |
 | **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory and onboarding with one-time passwords, salaries with a start month, payroll checks and month close, register with CSV export, company settings and holidays, change log, analytics |
 | **Platform owner** | Create customer workspaces, change their name, plan and employee limit, suspend or reactivate a workspace (everyone in it is locked out immediately), triage website inquiries, see what platform staff changed. Can run on its own address |
+
+## AI, optional and off by default
+
+**Assistant in the app.** An admin enters a key under Settings. Claude is called through Anthropic's library; OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI and any other OpenAI-compatible address through the chat-completions format. The key is tested before it is saved, stored encrypted and never sent to another address. Changes are only prepared: the person confirms them. Conversations are not stored.
+
+**Claude and coding agents (MCP).** When an admin allows it, people connect their own assistant to `<API address>/mcp`:
+
+```bash
+claude mcp add --transport http rostra https://<API address>/mcp
+```
+
+Sign-in uses OAuth with PKCE and a consent page that shows where access goes. Connections are read-only unless the person allows changes, tokens last an hour and are stored as hashes, and access ends at once when the person disconnects, changes their password, leaves, or the admin switches it off.
+
+Both use the tools in [`hr_tools.py`](backend/app/services/hr_tools.py), which call the same functions as the screens. Looking at a colleague's payslip is logged with the name of the assistant.
 
 ## Architecture
 
@@ -80,9 +95,9 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 105 pytest tests (security regressions, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
+| Backend | 136 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
-| End-to-end | 42 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
+| End-to-end | 47 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
 | CI | GitHub Actions runs all of the above, and applies migrations to a Postgres service container |
 
@@ -135,6 +150,7 @@ Backend variables (see [`backend/.env.example`](backend/.env.example)):
 | `DATABASE_URL` | Postgres URL (Neon and Render style URLs work as pasted), or SQLite for quick tests |
 | `JWT_SECRET_KEY` | 32+ random characters; required in production |
 | `CORS_ORIGINS`, `APP_BASE_URL` | The web app origin |
+| `API_PUBLIC_URL` | The API's own public address, for connected assistants. On Render it is found automatically |
 | `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | Creates the first platform owner once, if none exists |
 | `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Optional email delivery over SMTP (Brevo relay by default) for password resets, invitations and new-request alerts |
 | `INQUIRY_NOTIFY_TO` | Who is emailed when a workspace is requested |

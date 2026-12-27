@@ -50,6 +50,11 @@ async def get_signed_in_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    return await load_person(db, user_id, payload.get("iat"))
+
+
+async def load_person(db: AsyncSession, user_id: str, issued_at: Optional[int]) -> Profile:
+    """The account behind a session or a connected app, refused once it, its password or its workspace no longer allows it."""
     stmt = (
         select(Profile)
         .where(Profile.id == user_id)
@@ -81,13 +86,12 @@ async def get_signed_in_user(
             detail="This workspace is suspended. Contact your administrator or Rostra support.",
         )
 
-    token_iat = payload.get("iat")
-    if user.password_changed_at and token_iat is not None:
+    if user.password_changed_at and issued_at is not None:
         pwd_dt = user.password_changed_at
         if pwd_dt.tzinfo is None:
             pwd_dt = pwd_dt.replace(tzinfo=timezone.utc)
         pwd_changed_ts = int(pwd_dt.timestamp())
-        if token_iat < pwd_changed_ts:
+        if issued_at < pwd_changed_ts:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token has been invalidated due to password change. Please log in again.",
