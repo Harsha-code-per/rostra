@@ -216,6 +216,7 @@
 .plans small { font-size: 16px; opacity: 0.86; }
 
 .beat .credits { margin-top: 30px; max-width: none; font-size: 14px; opacity: 0.78; }
+.credits a { display: inline-block; text-decoration: underline; text-underline-offset: 3px; }
 
 /* The opening plays from the first paint, before any script has loaded. */
 @media (prefers-reduced-motion: no-preference) {

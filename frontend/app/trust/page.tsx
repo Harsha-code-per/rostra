@@ -1,0 +1,94 @@
+import type { Metadata, Viewport } from "next";
+import Link from "next/link";
+import { LogoMark } from "@/components/landing/LogoMark";
+import landing from "@/components/landing/landing.module.css";
+import { PriyaRecord } from "@/components/trust/PriyaRecord";
+import styles from "@/components/trust/trust.module.css";
+
+export const metadata: Metadata = {
+  title: "Trust",
+  description: "Who can see what in Rostra, how companies are kept apart, and what we do not offer yet.",
+};
+export const viewport: Viewport = { themeColor: "#14142e" };
+
+/** Every statement here describes how the product behaves today. If the behaviour changes, change the words. */
+export default function TrustPage() {
+  return (
+    <div className={`${landing.film} ${styles.page}`}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:font-semibold focus:text-[#10113a]">Skip to content</a>
+
+      <nav className={landing.nav} aria-label="Primary">
+        <Link className={landing.logo} href="/"><LogoMark />Rostra</Link>
+        <Link className={landing.wide} href="/#product">Product</Link>
+        <Link className={landing.wide} href="/#pricing">Pricing</Link>
+        <Link className={landing.wide} href="/trust" aria-current="page">Trust</Link>
+        <Link href="/login">Sign in</Link>
+        <Link className={landing.button} href="/contact">Request a workspace</Link>
+      </nav>
+
+      <main id="main">
+        <header className={styles.hero}>
+          <div>
+            <h1>What Priya earns is between her and HR.</h1>
+            <p>You are trusting us with salaries, home addresses and sick days. Pick who is looking, and see what they get.</p>
+          </div>
+          <PriyaRecord />
+        </header>
+
+        <div className={styles.answers}>
+          <section>
+            <h2>Can another company ever see us?</h2>
+            <div>
+              <p>No. Each company has its own workspace, and every request is checked against the company of the person who is signed in.</p>
+              <p>We don’t take that on faith. Each time we change Rostra, automated tests set up two companies and try to reach one from the other.</p>
+            </div>
+          </section>
+
+          <section>
+            <h2>Can you see our data?</h2>
+            <div>
+              <p>Not through Rostra. Our console can open or suspend a workspace, but it cannot show an employee, an attendance sheet or a payslip.</p>
+              <p>We do run the database underneath, as every online service does, so the two of us who built Rostra could technically reach it.</p>
+            </div>
+          </section>
+
+          <section>
+            <h2>What happens when someone leaves?</h2>
+            <div>
+              <p>HR marks them as terminated. Their open session stops working and they can’t sign in again. Their records stay with you.</p>
+              <p>HR can do this for employees. Only an admin can do it for HR.</p>
+            </div>
+          </section>
+
+          <section>
+            <h2>How are accounts protected?</h2>
+            <div>
+              <ul>
+                <li>We store a one-way bcrypt hash of each password, never the password itself.</li>
+                <li>New people get a one-time password and are asked to choose their own when they first sign in.</li>
+                <li>Changing a password ends every session that was already open.</li>
+                <li>Sessions end after 24 hours. Password reset links work once, for an hour.</li>
+                <li>Repeated sign-in attempts are slowed down.</li>
+                <li>Nobody can give themselves a higher role.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section>
+            <h2>What don’t you have yet?</h2>
+            <div>
+              <p>Two-step sign-in, a log of who changed what, and outside certification such as ISO 27001. If your company needs one of these, tell us before you sign up.</p>
+            </div>
+          </section>
+        </div>
+
+        <footer className={styles.end}>
+          <h2>Ask us anything else.</h2>
+          <p>The request form has room for questions, and a person reads every one.</p>
+          <Link className={`${landing.button} ${landing.blue}`} href="/contact">Request a workspace</Link>
+          <small>Photograph from a film by Adrian Frentescu, on Pexels. © 2026 Harshavardhan K and Cholan Kinnera.</small>
+        </footer>
+      </main>
+    </div>
+  );
+}

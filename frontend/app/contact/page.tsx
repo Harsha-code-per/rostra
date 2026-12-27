@@ -61,6 +61,7 @@ function ContactForm() {
                 <li key={t} className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#3b3bf2]" aria-hidden="true" />{t}</li>
               ))}
             </ul>
+            <Link href="/trust" className="font-semibold text-stone-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#3b3bf2]">How we look after your data</Link>
             <Link href="/" className="inline-flex items-center gap-2 font-semibold text-stone-800 hover:underline focus-visible:outline-2 focus-visible:outline-[#3b3bf2]"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to home</Link>
           </div>
         )

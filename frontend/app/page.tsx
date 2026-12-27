@@ -2,24 +2,12 @@ import type { Viewport } from "next";
 import Link from "next/link";
 import { CheckInDemo, LeaveDemo, PayDemo } from "@/components/landing/Demos";
 import { Headline } from "@/components/landing/Headline";
+import { LogoMark } from "@/components/landing/LogoMark";
 import { Film } from "@/components/landing/film/Film";
 import styles from "@/components/landing/landing.module.css";
 import { PLANS } from "@/lib/plans";
 
 export const viewport: Viewport = { themeColor: "#2b2426" };
-
-function LogoMark() {
-  return (
-    <svg viewBox="0 0 64 64" aria-hidden="true">
-      <g fill="currentColor">
-        <rect x="4" y="30" width="15" height="28" rx="5" />
-        <rect x="24.5" y="18" width="15" height="40" rx="5" />
-        <rect x="45" y="38" width="15" height="20" rx="5" />
-      </g>
-      <circle cx="32" cy="7.5" r="6.5" fill="#ff6b3d" />
-    </svg>
-  );
-}
 
 /** `data-to` is the beat a link flies to; without JavaScript its href still works. */
 export default function LandingPage() {
@@ -33,6 +21,7 @@ export default function LandingPage() {
         <a className={styles.logo} href="#top" data-to="0"><LogoMark />Rostra</a>
         <a className={styles.wide} href="#product" data-to="1">Product</a>
         <a className={styles.wide} href="#pricing" data-to="5">Pricing</a>
+        <Link className={styles.wide} href="/trust">Trust</Link>
         <Link href="/login">Sign in</Link>
         <Link className={styles.button} href="/contact">Request a workspace</Link>
       </nav>
@@ -88,7 +77,7 @@ export default function LandingPage() {
           </ul>
           <p className={styles.credits}>
             Filmed by Bhavesh Mariyappa, aksinfo7 universe, Adrian Frentescu, Karthick Gislen, dp singh Bhullar and Rajkumarrr comics, on Pexels.
-            {" "}© 2026 Harshavardhan K and Cholan Kinnera.
+            {" "}© 2026 Harshavardhan K and Cholan Kinnera. <Link href="/trust">How we look after your data</Link>.
           </p>
         </section>
       </main>
