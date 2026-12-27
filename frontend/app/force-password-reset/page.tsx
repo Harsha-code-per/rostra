@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
+import { takeConnect } from "@/lib/connect";
 import { AuthShell, inputClass, primaryBtn } from "@/components/shared/AuthShell";
 
 export default function ForcePasswordResetPage() {
@@ -34,7 +35,7 @@ export default function ForcePasswordResetPage() {
     try {
       await resetPermanentPassword(next, temp);
       toast.success("Password set. Welcome aboard.");
-      router.push(user?.role === "ADMIN" || user?.role === "HR" ? "/dashboard/admin" : "/dashboard/employee");
+      router.push(takeConnect() ?? (user?.role === "ADMIN" || user?.role === "HR" ? "/dashboard/admin" : "/dashboard/employee"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update the password");
     } finally {

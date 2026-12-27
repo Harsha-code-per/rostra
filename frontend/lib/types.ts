@@ -227,6 +227,21 @@ export interface AssistantReply {
   changes: PreparedChange[];
 }
 
+export interface ConnectPreview {
+  app: string;
+  sendsTo: string;
+  wantsChange: boolean;
+  allowed: boolean;
+}
+
+export interface MyConnections {
+  allowed: boolean;
+  address: string;
+  connections: { id: string; app: string; mayChange: boolean; connectedAt: string; lastUsedAt: string | null }[];
+}
+
+export type AppAccess = "OFF" | "STAFF" | "EVERYONE";
+
 export interface ActivityEvent {
   id: string;
   at: string;

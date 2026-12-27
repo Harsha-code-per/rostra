@@ -1,4 +1,4 @@
-from app.models.ai import AiConnection
+from app.models.ai import AiConnection, AppGrant, ConnectedApp
 from app.models.audit import AuditEvent
 from app.models.company import Company, Holiday
 from app.models.profile import Profile, UserRole
@@ -12,6 +12,8 @@ from app.models.reset_token import PasswordResetToken
 
 __all__ = [
     "AiConnection",
+    "AppGrant",
+    "ConnectedApp",
     "AuditEvent",
     "Company",
     "Holiday",

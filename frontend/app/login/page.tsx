@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
+import { takeConnect } from "@/lib/connect";
 import type { UserSession } from "@/lib/types";
 import { AuthShell } from "@/components/shared/AuthShell";
 import { SignInForm } from "@/components/shared/SignInForm";
@@ -18,8 +19,7 @@ export default function LoginPage() {
       logout();
       toast.error("Platform staff sign in at /platform-admin/login.");
     } else if (session.mustChangePassword) router.push("/force-password-reset");
-    else if (session.role === "ADMIN" || session.role === "HR") router.push("/dashboard/admin");
-    else router.push("/dashboard/employee");
+    else router.push(takeConnect() ?? (session.role === "EMPLOYEE" ? "/dashboard/employee" : "/dashboard/admin"));
   };
 
   return (

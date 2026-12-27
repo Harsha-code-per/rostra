@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN, EMPLOYEE, expectNoA11yViolations, signInOk as signIn } from "./helpers";
 
@@ -86,11 +87,56 @@ test("an admin connects a provider with the company's own key", async ({ page })
   await page.getByRole("button", { name: "Load the list" }).click();
   await expect(page.getByText("2 models found")).toBeVisible();
   await page.getByLabel("Model", { exact: true }).fill("smart-model");
-  await page.getByLabel("Only HR and admins").check();
+  await page.getByRole("group", { name: "Who can use it" }).getByLabel("Only HR and admins").check();
   await expectNoA11yViolations(page);
   await page.getByRole("button", { name: "Test and connect" }).click();
   await expect(page.getByText("The assistant answered and is ready")).toBeVisible();
   expect(sent).toEqual({ provider: "CUSTOM", base_url: "https://ai.example.com/v1", key: "test-key-9876", model: "smart-model", audience: "STAFF" });
   await expect(page.getByLabel("API key")).toHaveValue("");
   await expect(page.getByLabel("API key")).toHaveAttribute("placeholder", "Saved, ends in 9876");
+});
+
+test("a person connects their own assistant after the admin allows it, and disconnects it", async ({ page, request }) => {
+  const api = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8100/api/v1").replace("/api/v1", "");
+  const callback = "http://localhost:4711/callback";
+  const verifier = "v".repeat(64);
+  await signIn(page, ADMIN);
+  await page.goto("/dashboard/admin/settings");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/company/connections") && r.request().method() === "PUT" && r.ok());
+  await page.getByRole("group", { name: "Who may connect one" }).getByLabel("Everyone").click();
+  await saved;
+  await page.evaluate(() => localStorage.clear());
+
+  // What the assistant does: register itself, then open the browser.
+  const { client_id } = await (await request.post(`${api}/register`, { data: { client_name: "Test Agent", redirect_uris: [callback], token_endpoint_auth_method: "none" } })).json();
+  const ask = new URLSearchParams({ client_id, redirect_uri: callback, response_type: "code", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "abc" });
+  const opened = await request.get(`${api}/authorize?${ask}`, { maxRedirects: 0 });
+  const consent = new URL(opened.headers()["location"]);
+  await page.route(`${callback}**`, (r) => r.fulfill({ body: "back in the assistant" }));
+
+  await page.goto(`${consent.pathname}${consent.search}`);
+  await expect(page).toHaveURL(/login/);
+  await page.getByLabel(/^(Work )?email$/i).fill(EMPLOYEE.email);
+  await page.getByLabel("Password").fill(EMPLOYEE.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Connect Test Agent?" })).toBeVisible();
+  await expect(page.getByText("an app on this computer")).toBeVisible();
+  await expect(page.getByLabel("It may also make changes for me")).not.toBeChecked();
+  await expectNoA11yViolations(page);
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByText("back in the assistant")).toBeVisible();
+  const back = new URL(page.url());
+  expect(back.searchParams.get("state")).toBe("abc");
+  const tokens = await (await request.post(`${api}/token`, { form: { grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: callback, client_id, code_verifier: verifier } })).json();
+  expect(tokens.scope).toBe("read");
+
+  await page.goto("/dashboard/employee/profile");
+  const card = page.getByRole("region", { name: "Connected assistants" });
+  await expect(card.getByText("Can only read")).toBeVisible();
+  await card.getByText("How to connect one").click();
+  await expect(card.getByText(/claude mcp add --transport http rostra .*\/mcp/)).toBeVisible();
+  await expectNoA11yViolations(page);
+  page.once("dialog", (d) => d.accept());
+  await card.getByRole("button", { name: "Disconnect Test Agent" }).click();
+  await expect(page.getByText("Test Agent is disconnected")).toBeVisible();
 });

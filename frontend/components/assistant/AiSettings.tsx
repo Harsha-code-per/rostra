@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { inputClass } from "@/components/shared/AuthShell";
 import { ASSISTANT_CHANGED, RostraApi } from "@/lib/api";
-import type { AiSettings as Settings } from "@/lib/types";
+import type { AiSettings as Settings, AppAccess } from "@/lib/types";
 
 const labelClass = "block text-sm font-semibold text-slate-800 mb-1.5";
 const button = "inline-flex items-center justify-center px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600";
@@ -130,6 +130,45 @@ export function AiSettings() {
       <p className="mb-4 text-sm text-slate-600">Optional. Connect your own account with an AI provider, and people can ask questions about their pay, leave and attendance. Without a key, everything else works the same.</p>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {settings && <Form initial={settings} onChange={setSettings} />}
+    </section>
+  );
+}
+
+const ACCESS: [AppAccess, string][] = [["OFF", "Nobody"], ["STAFF", "Only HR and admins"], ["EVERYONE", "Everyone"]];
+
+/** Whether people may connect an assistant of their own, such as Claude or a coding agent. */
+export function AppAccessSettings() {
+  const [access, setAccess] = useState<AppAccess | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    RostraApi.getAppAccess().then(setAccess).catch((e) => setError(e instanceof Error ? e.message : "Could not load this setting"));
+  }, []);
+  const change = async (next: AppAccess) => {
+    const before = access;
+    setAccess(next);
+    try {
+      await RostraApi.setAppAccess(next);
+      toast.success("Saved");
+    } catch (e) {
+      setAccess(before);
+      toast.error(e instanceof Error ? e.message : "Could not save it");
+    }
+  };
+  return (
+    <section aria-labelledby="app-access" className="rounded-3xl border border-slate-200 bg-white p-6">
+      <h2 id="app-access" className="font-bold text-slate-900">Connected assistants</h2>
+      <p className="mb-4 text-sm text-slate-600">Let people use Rostra from an AI assistant of their own, such as Claude or a coding agent. It sees only what that person may see, and what it reads goes to the company behind it. Choosing “Nobody” cuts off every connected assistant at once.</p>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      {access && (
+        <fieldset>
+          <legend className={labelClass}>Who may connect one</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {ACCESS.map(([v, text]) => (
+              <label key={v} className="flex items-center gap-2 text-sm text-slate-900"><input type="radio" name="app-access" checked={access === v} onChange={() => change(v)} className="h-5 w-5 accent-slate-900" /> {text}</label>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </section>
   );
 }

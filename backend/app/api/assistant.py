@@ -22,7 +22,7 @@ from app.schemas.assistant import (
     ChatRequest,
 )
 from app.services.ai_service import PROVIDERS, AiError, Connection
-from app.services.audit_service import actor_name, record
+from app.services.audit_service import acting_through, actor_name, record
 from app.services.hr_tools import TOOLS, ToolError, describe_change, is_staff, tools_for, use_tool
 
 router = APIRouter(tags=["AI assistant"])
@@ -162,7 +162,8 @@ async def chat(request: Request, req: ChatRequest, current_user: Profile = Depen
                 text, args = await describe_change(db, current_user, name, args)
                 changes.append({"tool": name, "args": args, "text": text})
                 return "Prepared, not done. Rostra now shows the person a button to confirm it.", False
-            result = json.dumps(await use_tool(db, current_user, name, args), ensure_ascii=False)
+            with acting_through("the AI assistant"):
+                result = json.dumps(await use_tool(db, current_user, name, args), ensure_ascii=False)
             if TOOLS[name].title not in used:
                 used.append(TOOLS[name].title)
             return result if len(result) <= MAX_RESULT else result[:MAX_RESULT] + " … cut off here because it is too long. Ask for less.", False

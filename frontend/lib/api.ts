@@ -2,6 +2,7 @@ import type {
   ActivityEvent,
   AiConnection,
   AiSettings,
+  AppAccess,
   AssistantReply,
   AttendanceRecord,
   AttendanceStatus,
@@ -9,10 +10,12 @@ import type {
   CompanySettings,
   CompanySettingsView,
   CompanyTenant,
+  ConnectPreview,
   Employee,
   Holiday,
   LeaveBalance,
   LeaveRequest,
+  MyConnections,
   NotificationItem,
   PayBreakdown,
   PayrollRegister,
@@ -566,6 +569,33 @@ export class RostraApi {
 
   static async disconnectAi(): Promise<void> {
     await request("/company/ai", { method: "DELETE" });
+  }
+
+  // ---- connected assistants (MCP) ----------------------------------------
+  static async previewConnection(request_: string): Promise<ConnectPreview> {
+    return camel(await request("/connections/preview", { method: "POST", body: { request: request_ } }));
+  }
+
+  /** Returns the address that takes the person back to their assistant. */
+  static async decideConnection(request_: string, approve: boolean, mayChange: boolean): Promise<string> {
+    const { url } = await request<{ url: string }>("/connections", { method: "POST", body: { request: request_, approve, may_change: mayChange } });
+    return url;
+  }
+
+  static async getConnections(): Promise<MyConnections> {
+    return camel(await request("/connections"));
+  }
+
+  static async disconnect(id: string): Promise<void> {
+    await request(`/connections/${id}`, { method: "DELETE" });
+  }
+
+  static async getAppAccess(): Promise<AppAccess> {
+    return (await request<{ audience: AppAccess }>("/company/connections")).audience;
+  }
+
+  static async setAppAccess(audience: AppAccess): Promise<void> {
+    await request("/company/connections", { method: "PUT", body: { audience } });
   }
 
   // ---- notifications ----------------------------------------------------

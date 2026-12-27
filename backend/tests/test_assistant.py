@@ -230,7 +230,7 @@ async def test_hr_sees_what_moved_in_payroll_and_it_is_logged(client, admin, pro
     results = [json.loads(m["content"]) for m in provider.requests[-1][2]["messages"] if m["role"] == "tool"]
     assert results[0]["people_with_changes"] >= 0 and "largest_changes" in results[0]
     assert set(results[1]["totals"]) == {"gross_salary", "total_deductions", "net_salary"} and "checks" in results[1]
-    assert any(e["summary"] == "looked at the payslip" for e in (await client.get("/api/v1/activity", headers=admin)).json())
+    assert any(e["summary"] == "looked at the payslip through the AI assistant" for e in (await client.get("/api/v1/activity", headers=admin)).json())
 
 
 async def test_staff_only_and_provider_trouble(client, admin, employee, provider):
