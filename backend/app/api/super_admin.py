@@ -8,6 +8,7 @@ from app.models.profile import Profile
 from app.schemas.company import AuditEventOut
 from app.schemas.super_admin import (
     CompanyTenantOut,
+    CompanyDeleteRequest,
     CompanyProvisionRequest,
     CompanyProvisionResponse,
     CompanyStatusUpdateRequest,
@@ -20,6 +21,7 @@ from app.services.super_admin_service import (
     list_all_tenants,
     update_tenant,
     update_tenant_status,
+    delete_tenant,
     list_platform_activity,
     reset_admin_two_step,
     list_inquiries,
@@ -82,6 +84,19 @@ async def change_company(
 ):
     try:
         return await update_tenant(db, company_id, req, current_user)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.delete("/super-admin/companies/{company_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_company(
+    company_id: str,
+    req: CompanyDeleteRequest,
+    current_user: Profile = Depends(require_roles(["SUPER_ADMIN"])),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        await delete_tenant(db, company_id, req.name, current_user)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 

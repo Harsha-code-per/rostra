@@ -55,7 +55,7 @@ def _hash(secret: str) -> str:
 
 
 def may_connect(user: Profile) -> bool:
-    if not user.company or user.must_reset_password:
+    if not user.company or user.must_reset_password or user.owes_two_step:
         return False
     return user.company.app_access == "EVERYONE" or (user.company.app_access == "STAFF" and is_staff(user))
 

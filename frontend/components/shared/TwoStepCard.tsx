@@ -9,7 +9,7 @@ import { inputClass, primaryBtn } from "./AuthShell";
 type Setup = Awaited<ReturnType<typeof RostraApi.setUpTwoStep>>;
 
 /** Turning two-step sign-in on (password, scan, confirm, recovery codes) and off, for the signed-in person. */
-export function TwoStepCard() {
+export function TwoStepCard({ onEnabled }: { onEnabled?: () => void }) {
   const [on, setOn] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -23,6 +23,7 @@ export function TwoStepCard() {
   }, []);
 
   const close = () => {
+    if (recovery) onEnabled?.();
     setOpen(false);
     setPassword("");
     setCode("");

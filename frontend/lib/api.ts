@@ -13,6 +13,7 @@ import type {
   ConnectPreview,
   Employee,
   Holiday,
+  ImportResult,
   LeaveBalance,
   LeaveRequest,
   MyConnections,
@@ -27,6 +28,8 @@ import type {
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
 const SESSION_KEY = "rostra_session";
 export const UNAUTHORIZED_EVENT = "rostra:unauthorized";
+/** Sent when the company has started to require two-step sign-in and this person has not set it up. */
+export const TWO_STEP_EVENT = "rostra:two-step";
 // Render's free tier sleeps when idle; the first request can take ~50s to wake it.
 const REQUEST_TIMEOUT_MS = 60_000;
 // The server gives the AI provider 90 seconds.
@@ -65,10 +68,9 @@ function errorMessage(body: Json, fallback: string): string {
   return fallback;
 }
 
-async function request<T>(
-  path: string,
-  opts: { method?: string; body?: unknown; auth?: boolean; timeout?: number } = {}
-): Promise<T> {
+type Options = { method?: string; body?: unknown; auth?: boolean; timeout?: number };
+
+async function send(path: string, opts: Options = {}): Promise<Response> {
   const { method = "GET", body, auth = true, timeout = REQUEST_TIMEOUT_MS } = opts;
   const token = auth ? getAuthToken() : null;
   const init: RequestInit = {
@@ -108,8 +110,14 @@ async function request<T>(
     if (res.status === 401 && auth && typeof window !== "undefined") {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
+    if (res.status === 428 && auth) window.dispatchEvent(new Event(TWO_STEP_EVENT));
     throw new ApiError(errorMessage(data, `Request failed (${res.status})`), res.status);
   }
+  return res;
+}
+
+async function request<T>(path: string, opts?: Options): Promise<T> {
+  const res = await send(path, opts);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
@@ -271,6 +279,7 @@ export class RostraApi {
       companyId: u.company_id ?? undefined,
       companyName: u.company_name ?? undefined,
       mustChangePassword: data.must_reset_password ?? false,
+      mustSetUpTwoStep: u.must_set_up_two_step ?? false,
       employee,
       token: data.access_token,
     };
@@ -333,6 +342,11 @@ export class RostraApi {
 
   static async updateCompany(id: string, data: { name: string; plan: CompanyTenant["plan"]; maxEmployees?: number }): Promise<CompanyTenant> {
     return mapCompany(await request(`/super-admin/companies/${id}`, { method: "PATCH", body: data }));
+  }
+
+  /** Removes the company and all its data for good. The server checks the typed name. */
+  static async deleteCompany(id: string, name: string): Promise<void> {
+    await request(`/super-admin/companies/${id}`, { method: "DELETE", body: { name } });
   }
 
   static async getInquiries(): Promise<CompanyInquiry[]> {
@@ -399,6 +413,10 @@ export class RostraApi {
     });
     const employee = mapEmployee(await request(`/employees/${encodeURIComponent(e.employeeId)}`));
     return { employee, temporaryPassword };
+  }
+
+  static async importPeople(csv: string, save: boolean): Promise<ImportResult> {
+    return camel(await request("/employees/import", { method: "POST", body: { csv, save } }));
   }
 
   // ---- attendance -------------------------------------------------------
@@ -526,6 +544,11 @@ export class RostraApi {
 
   static async updateCompanySettings(s: CompanySettings): Promise<CompanySettingsView> {
     return camel(await request("/company/settings", { method: "PUT", body: snake(s) }));
+  }
+
+  /** Everything the company has stored, as spreadsheets in one ZIP. */
+  static async exportCompany(): Promise<Blob> {
+    return (await send("/company/export")).blob();
   }
 
   static async addHoliday(day: string, name: string): Promise<Holiday> {

@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional, Dict, Any
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from app.models.employee import EmployeeStatus
 
@@ -20,6 +20,28 @@ class EmployeeUpdate(BaseModel):
     last_working_day: Optional[date] = None
     pf_member: Optional[bool] = None
     pt_exempt: Optional[bool] = None
+
+
+class ImportRequest(BaseModel):
+    csv: str = Field(min_length=1, max_length=1_000_000)
+    save: bool = False
+
+
+class ImportedPerson(BaseModel):
+    line: int
+    name: str
+    email: str
+    employee_id: str
+    joining_date: Optional[date] = None
+    wage: Optional[float] = None
+    problems: List[str]
+    link: Optional[str] = None  # where they choose their password; shown once
+
+
+class ImportOut(BaseModel):
+    people: List[ImportedPerson]
+    saved: bool
+    emailed: bool
 
 
 class EmployeeOut(BaseModel):

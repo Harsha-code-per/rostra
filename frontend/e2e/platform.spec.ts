@@ -31,6 +31,17 @@ test("platform owner creates a workspace; suspending it locks the admin out", as
   await signIn(page, { email: adminEmail, password });
   await expect(page.getByText(/workspace is suspended/i)).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
+
+  await page.evaluate(() => localStorage.clear());
+  await signIn(page, OWNER, "/platform-admin/login");
+  await page.getByLabel("Search workspaces").fill(adminEmail);
+  await page.getByRole("button", { name: "Delete Suspend Me Ltd" }).click();
+  const confirm = page.getByRole("dialog");
+  await expect(confirm.getByRole("button", { name: "Delete for good" })).toBeDisabled();
+  await confirm.getByLabel(/^Type Suspend Me Ltd/).fill("Suspend Me Ltd");
+  await confirm.getByRole("button", { name: "Delete for good" }).click();
+  await expect(page.getByText("No workspace matches your search.")).toBeVisible();
+  await expect(page.getByText("deleted the workspace Suspend Me Ltd and all its data").first()).toBeVisible();
 });
 
 test("the console has its own address, and customer pages are not on it", async ({ page }) => {

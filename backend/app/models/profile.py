@@ -38,6 +38,11 @@ class Profile(Base):
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
 
     @property
+    def owes_two_step(self) -> bool:
+        """The company requires two-step sign-in and this person has not set it up. Needs `company` loaded."""
+        return bool(self.company and self.company.require_two_step and not self.totp_enabled)
+
+    @property
     def may_sign_in(self) -> bool:
         """False once disabled or once HR marks the person as terminated. Needs `employee` loaded."""
         return self.is_active and not (self.employee and self.employee.status == EmployeeStatus.TERMINATED)

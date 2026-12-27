@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { RostraApi, SESSION_KEY, UNAUTHORIZED_EVENT } from "./api";
+import { RostraApi, SESSION_KEY, TWO_STEP_EVENT, UNAUTHORIZED_EVENT } from "./api";
 import type { Employee, UserSession } from "./types";
 
 interface AuthContextType {
@@ -12,6 +12,7 @@ interface AuthContextType {
   logout: () => void;
   updateCurrentUserEmployee: (updates: Partial<Employee>) => void;
   resetPermanentPassword: (newPassword: string, oldPassword: string) => Promise<void>;
+  twoStepDone: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -52,6 +53,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [logout]);
 
+  const markTwoStep = useCallback(
+    (owed: boolean) =>
+      setUser((old) => {
+        if (!old || Boolean(old.mustSetUpTwoStep) === owed) return old;
+        const next = { ...old, mustSetUpTwoStep: owed };
+        persist(next);
+        return next;
+      }),
+    []
+  );
+  useEffect(() => {
+    const onOwed = () => markTwoStep(true);
+    window.addEventListener(TWO_STEP_EVENT, onOwed);
+    return () => window.removeEventListener(TWO_STEP_EVENT, onOwed);
+  }, [markTwoStep]);
+
   const login = async (email: string, pass: string, code?: string) => {
     const session = await RostraApi.login(email, pass, code);
     setUser(session);
@@ -75,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout, updateCurrentUserEmployee, resetPermanentPassword }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, updateCurrentUserEmployee, resetPermanentPassword, twoStepDone: () => markTwoStep(false) }}>
       {children}
     </AuthContext.Provider>
   );

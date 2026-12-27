@@ -2,11 +2,13 @@ import uuid
 import re
 import secrets
 from typing import List, Tuple
-from sqlalchemy import func, select
+from fastapi import HTTPException, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import as_utc, today_ist
 from app.core.security import get_password_hash
+from app.database import Base
 from app.models.audit import AuditEvent
 from app.models.company import Company
 from app.models.profile import Profile, UserRole
@@ -223,6 +225,23 @@ async def update_tenant(db: AsyncSession, company_id: str, data: CompanyUpdateRe
     return await _saved(db, company_id)
 
 
+async def delete_tenant(db: AsyncSession, company_id: str, typed_name: str, actor: Profile) -> None:
+    """Removes a company and everything it stored, for good. Only once it is suspended and its name was typed."""
+    company = await _tenant(db, company_id)
+    if company.status != "SUSPENDED":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Suspend the workspace before you delete it")
+    if typed_name.strip() != company.name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That is not the name of this workspace")
+    name = company.name
+    # Children first: leave requests hold on to their leave type, so the database would refuse to cascade.
+    for table in reversed(Base.metadata.sorted_tables):
+        if "company_id" in table.c:
+            await db.execute(delete(table).where(table.c.company_id == company_id))
+    await db.execute(delete(Company).where(Company.id == company_id))
+    record(db, actor, "workspace", f"deleted the workspace {name} and all its data")
+    await db.commit()
+
+
 async def reset_admin_two_step(db: AsyncSession, company_id: str, actor: Profile) -> None:
     """Nobody inside the company can do this for its owner. The owner's password is still needed, and staff never see it."""
     company = await _tenant(db, company_id)
@@ -237,7 +256,7 @@ async def list_platform_activity(db: AsyncSession, limit: int, offset: int) -> l
     """Only what Rostra staff did to workspaces. What happens inside a workspace stays with that company."""
     stmt = (
         select(AuditEvent, Company.name)
-        .join(Company, Company.id == AuditEvent.company_id)
+        .outerjoin(Company, Company.id == AuditEvent.company_id)
         .where(AuditEvent.action == "workspace")
         .order_by(AuditEvent.created_at.desc())
         .limit(limit)

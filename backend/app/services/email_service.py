@@ -144,6 +144,15 @@ class EmailService:
             _layout("You are in", body, ("Sign in to Rostra", activation_link)),
         )
 
+    def send_welcome_link_email(self, to_email: str, recipient_name: str, company_name: str, link: str) -> Dict[str, Any]:
+        body = (
+            f"<p>Hello {escape(recipient_name)},</p>"
+            f"<p><strong>{escape(company_name)}</strong> uses Rostra for attendance, leave and payslips, and has added you. "
+            f"Choose your password to get in. The link works once, for {settings.TEMP_PASSWORD_EXPIRE_DAYS} days.</p>"
+            '<p style="font-size:12px;color:#5b5c8a">If you did not expect this, ask your HR team.</p>'
+        )
+        return self._send(to_email, f"Welcome to {company_name} on Rostra", _layout("You are in", body, ("Choose your password", link)))
+
     def send_password_reset_email(self, to_email: str, recipient_name: str, reset_link: str) -> Dict[str, Any]:
         body = (
             f"<p>Hello {escape(recipient_name)},</p>"

@@ -1,6 +1,5 @@
-import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { ADMIN, EMPLOYEE, expectNoA11yViolations, signIn as submitSignIn, signInOk as signIn } from "./helpers";
+import { ADMIN, EMPLOYEE, appCode, expectNoA11yViolations, signIn as submitSignIn, signInOk as signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -161,15 +160,6 @@ test("signed-in pages pass axe", async ({ page }) => {
 });
 
 test("two-step sign-in: turn on, sign in with a code, turn off", async ({ page }) => {
-  // Authenticator app stand-in (RFC 6238), so the browser flow is tested end to end.
-  const codeFor = (secret: string, step: number) => {
-    const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
-    const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-    const counter = Buffer.alloc(8);
-    counter.writeBigUInt64BE(BigInt(step));
-    const d = createHmac("sha1", key).update(counter).digest();
-    return String((d.readUInt32BE(d[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-  };
   const who = { email: "alex.rivera@demo.example.com", password: "password123" };
   await signIn(page, who);
   await page.goto("/dashboard/employee/profile");
@@ -179,7 +169,7 @@ test("two-step sign-in: turn on, sign in with a code, turn off", async ({ page }
   const secret = await page.getByRole("dialog").locator(".select-all").innerText();
   await expectNoA11yViolations(page);
   const step = Math.floor(Date.now() / 30_000);
-  await page.getByLabel("Code from the app").fill(codeFor(secret, step));
+  await page.getByLabel("Code from the app").fill(appCode(secret, step));
   await page.getByRole("dialog").getByRole("button", { name: "Turn on" }).click();
   const codes = page.getByRole("dialog").getByRole("listitem");
   await expect(codes).toHaveCount(8);
@@ -189,7 +179,7 @@ test("two-step sign-in: turn on, sign in with a code, turn off", async ({ page }
 
   await page.evaluate(() => localStorage.clear());
   await submitSignIn(page, who);
-  await page.getByLabel("Code from your authenticator app").fill(codeFor(secret, step + 1));
+  await page.getByLabel("Code from your authenticator app").fill(appCode(secret, step + 1));
   await expectNoA11yViolations(page);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/dashboard\/employee/);
