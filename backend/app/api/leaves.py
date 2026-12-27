@@ -1,18 +1,22 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.core.permissions import get_current_user, require_roles, role_value
+from app.api.employees import find_employee
+from app.core.permissions import get_current_user, may_manage, require_roles, role_value
 from app.models.profile import Profile
-from app.models.leave import LeaveStatus
+from app.models.leave import LeaveStatus, LeaveTypeEnum
 from app.schemas.leave import (
+    LeaveAdjustmentIn,
     LeaveApplyRequest,
+    LeaveBalanceItem,
     LeaveReviewRequest,
     LeaveRequestOut,
     LeaveBalanceResponse,
 )
 from app.services.leave_service import (
+    adjust_balance,
     apply_for_leave,
     cancel_leave,
     review_leave_request,
@@ -44,6 +48,7 @@ async def apply_leave(
         end_date=req.end_date,
         reason=req.reason,
         attachment_url=str(req.attachment_url) if req.attachment_url else None,
+        half_day=req.half_day,
     )
 
     return (await list_leave_requests(db, company_id=current_user.company_id, leave_id=leave_req.id))[0]
@@ -94,6 +99,27 @@ async def list_all_leaves(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/balances/{id_or_emp_id}", response_model=Dict[str, LeaveBalanceItem])
+async def get_balances(
+    id_or_emp_id: str, current_user: Profile = Depends(require_roles(["ADMIN", "HR"])), db: AsyncSession = Depends(get_db)
+):
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
+    return await get_leave_balances(db, emp.id, emp.company_id)
+
+
+@router.post("/balances/{id_or_emp_id}", response_model=Dict[str, LeaveBalanceItem])
+async def adjust(
+    id_or_emp_id: str, req: LeaveAdjustmentIn, current_user: Profile = Depends(require_roles(["ADMIN", "HR"])), db: AsyncSession = Depends(get_db)
+):
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
+    if not may_manage(current_user, emp.profile):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change this person's leave balance")
+    if not req.days:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Enter how many days to add or take away")
+    await adjust_balance(db, current_user, emp, LeaveTypeEnum(req.leave_type), req.days, req.reason.strip())
+    return await get_leave_balances(db, emp.id, emp.company_id)
 
 
 @router.patch("/{leave_id}/approve", response_model=LeaveRequestOut)

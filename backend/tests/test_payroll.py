@@ -104,12 +104,33 @@ def test_days_are_counted_once_each():
     rec[working[0]].status = AttendanceStatus.HALF_DAY
     rec[working[1]].status = AttendanceStatus.ABSENT
     del rec[working[2]], rec[working[3]]
-    c = count_days(cal, start, end, rec, [(working[3], working[3], True), (working[4], working[4], False)], date(2026, 12, 5))
+    c = count_days(cal, start, end, rec, [(working[3], working[3], True, False), (working[4], working[4], False, False)], date(2026, 12, 5))
     assert (c["present_days"], c["paid_leave_days"], c["loss_of_pay_days"]) == (D("17.5"), 1, D("2.5"))
     assert c["unrecorded_days"] == 1 and c["paid_days"] == D("27.5")
     # nobody is marked absent for days that have not happened, and a month without a single worked day pays nothing
     assert count_days(cal, start, end, {}, [], start)["paid_days"] == 30
     assert count_days(cal, start, end, {}, [], date(2026, 12, 5))["paid_days"] == 0
+
+
+def test_half_day_leave_counts_each_half_on_its_own():
+    cal = WorkCalendar("MON_FRI", set())
+    start, end = month_bounds(2026, 11)
+    day = cal.working_days(start, end)[0]
+
+    def count(status, paid):
+        rec = {d: Attendance(work_date=d, status=AttendanceStatus.PRESENT) for d in cal.working_days(start, end)}
+        if status:
+            rec[day].status = status
+        else:
+            del rec[day]
+        c = count_days(cal, start, end, rec, [(day, day, paid, True)], date(2026, 12, 5))
+        return c["present_days"] - 20, c["paid_leave_days"], c["loss_of_pay_days"], c["unrecorded_days"]
+
+    for worked in (AttendanceStatus.PRESENT, AttendanceStatus.HALF_DAY):
+        assert count(worked, True) == (D("0.5"), D("0.5"), 0, 0)
+        assert count(worked, False) == (D("0.5"), 0, D("0.5"), 0)
+    assert count(None, True) == (0, D("0.5"), D("0.5"), 1)
+    assert count(AttendanceStatus.ABSENT, False) == (0, 0, 1, 0)
 
 
 # ---- through the API ------------------------------------------------------

@@ -80,8 +80,8 @@ function Holidays({ initial, canEdit }: { initial: Holiday[]; canEdit: boolean }
 function SettingsForm({ initial, canEdit }: { initial: CompanySettingsView; canEdit: boolean }) {
   const { states } = initial;
   const [s, setS] = useState<CompanySettings>(() => {
-    const { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays } = initial;
-    return { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays };
+    const { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays, carryForward } = initial;
+    return { name, registeredAddress, state, workWeek, pfEnabled, pfCapped, esiEnabled, requireTwoStep, leaveDays, carryForward };
   });
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof CompanySettings>(key: K, value: CompanySettings[K]) => setS((p) => ({ ...p, [key]: value }));
@@ -146,6 +146,13 @@ function SettingsForm({ initial, canEdit }: { initial: CompanySettingsView; canE
                 <input id={`leave-${key}`} type="number" required min={0} max={366} value={s.leaveDays[key]} onChange={(e) => set("leaveDays", { ...s.leaveDays, [key]: Number(e.target.value) })} className={inputClass} />
               </div>
             ))}
+            {LEAVE.map(([key, text]) => (
+              <div key={key}>
+                <label htmlFor={`carry-${key}`} className={labelClass}>{text}, days carried over</label>
+                <input id={`carry-${key}`} type="number" required min={0} max={366} value={s.carryForward[key]} onChange={(e) => set("carryForward", { ...s.carryForward, [key]: Number(e.target.value) })} aria-describedby="carry-hint" className={inputClass} />
+              </div>
+            ))}
+            <p id="carry-hint" className="sm:col-span-3 text-sm text-slate-600">The most unused days that move into the next year. With 0, unused days end on 31 December.</p>
           </div>
         </section>
 

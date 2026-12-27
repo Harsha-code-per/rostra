@@ -24,11 +24,12 @@ LEAVE_WITH_ALLOWANCE = (LeaveTypeEnum.PAID, LeaveTypeEnum.SICK, LeaveTypeEnum.CA
 
 
 async def _settings(db: AsyncSession, company: Company) -> dict:
-    types = {t: (await get_or_create_leave_type(db, company.id, t)).default_allocation for t in LEAVE_WITH_ALLOWANCE}
+    types = {t: await get_or_create_leave_type(db, company.id, t) for t in LEAVE_WITH_ALLOWANCE}
     holidays = await db.execute(select(Holiday).where(Holiday.company_id == company.id).order_by(Holiday.day))
     return {
-        **{f: getattr(company, f) for f in CompanySettings.model_fields if f != "leave_days"},
-        "leave_days": {t.value: n for t, n in types.items()},
+        **{f: getattr(company, f) for f in CompanySettings.model_fields if f not in ("leave_days", "carry_forward")},
+        "leave_days": {t.value: lt.default_allocation for t, lt in types.items()},
+        "carry_forward": {t.value: lt.carry_forward for t, lt in types.items()},
         "holidays": [{"id": h.id, "day": h.day, "name": h.name} for h in holidays.scalars()],
         "states": [
             {"code": code, "name": name, "professional_tax": "none" if code in NO_PROFESSIONAL_TAX else "calculated" if knows_professional_tax(code) else "unsupported"}
@@ -46,19 +47,20 @@ async def get_settings(current_user: Profile = Depends(STAFF), db: AsyncSession 
 async def update_settings(req: CompanySettings, current_user: Profile = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
     if req.state is not None and req.state not in STATES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown state")
-    if any(not 0 <= n <= 366 for n in req.leave_days.values()):
+    if any(not 0 <= n <= 366 for n in [*req.leave_days.values(), *req.carry_forward.values()]):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Leave days must be between 0 and 366")
     company, changed = current_user.company, []
-    for field, value in req.model_dump(exclude={"leave_days"}).items():
+    for field, value in req.model_dump(exclude={"leave_days", "carry_forward"}).items():
         if getattr(company, field) != value:
             setattr(company, field, value)
             changed.append(field.replace("_", " ").replace("pf", "PF").replace("esi", "ESI").replace("require two step", "required two-step sign-in"))
-    for name, allowance in req.leave_days.items():
+    for name in sorted(req.leave_days.keys() | req.carry_forward.keys()):
         leave_type = (await db.execute(select(LeaveType).where(LeaveType.company_id == company.id, LeaveType.name == LeaveTypeEnum(name)))).scalar_one_or_none()
         leave_type = leave_type or await get_or_create_leave_type(db, company.id, LeaveTypeEnum(name))
-        if leave_type.default_allocation != allowance:
-            leave_type.default_allocation = allowance
-            changed.append(f"{name.lower()} leave days")
+        for field, value, words in (("default_allocation", req.leave_days.get(name), "leave days"), ("carry_forward", req.carry_forward.get(name), "leave carried over")):
+            if value is not None and getattr(leave_type, field) != value:
+                setattr(leave_type, field, value)
+                changed.append(f"{name.lower()} {words}")
     if changed:
         record(db, current_user, "settings", f"changed company settings: {', '.join(changed)}")
     await db.commit()

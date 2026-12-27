@@ -76,6 +76,7 @@ class LeaveRequestArgs(Args):
     leave_type: Literal["PAID", "SICK", "CASUAL", "UNPAID"]
     start_date: date = Field(description="YYYY-MM-DD")
     end_date: date = Field(description="YYYY-MM-DD, the last day off")
+    half_day: bool = Field(False, description="Half a day off. Only when both dates are the same.")
     reason: str = Field(min_length=3, max_length=2000)
 
 
@@ -219,11 +220,11 @@ async def _their_leave(db: AsyncSession, me: Profile, leave_id: str) -> dict:
         raise ToolError("There is no such leave request.")
     r = found[0]
     span = _span(date.fromisoformat(r["start_date"]), date.fromisoformat(r["end_date"]))
-    return {"text": f"{r['leave_type'].lower()} leave {span}", "name": r["employee_name"], "mine": bool(mine)}
+    return {"text": f"{'half a day of ' if r['half_day'] else ''}{r['leave_type'].lower()} leave {span}", "name": r["employee_name"], "mine": bool(mine)}
 
 
 async def _say_request(db: AsyncSession, me: Profile, a: LeaveRequestArgs) -> str:
-    return f"Ask for {a.leave_type.lower()} leave {_span(a.start_date, a.end_date)}. Reason: {a.reason}"
+    return f"Ask for {'half a day of ' if a.half_day else ''}{a.leave_type.lower()} leave {_span(a.start_date, a.end_date)}. Reason: {a.reason}"
 
 
 async def _say_cancel(db: AsyncSession, me: Profile, a: LeaveIdArgs) -> str:

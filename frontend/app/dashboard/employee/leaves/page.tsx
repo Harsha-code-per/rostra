@@ -81,7 +81,7 @@ export default function EmployeeLeavesPage() {
               <div role="progressbar" aria-label={`${label} remaining`} aria-valuemin={0} aria-valuemax={b?.allocated ?? 0} aria-valuenow={b?.remaining ?? 0} className="h-2 rounded-full bg-slate-100 overflow-hidden">
                 <div className={`${bar} h-full rounded-full`} style={{ width: `${pct}%` }} />
               </div>
-              <p className="mt-2 text-xs text-slate-600">{b ? `${b.used} used this year${b.pending ? `, ${b.pending} waiting for a decision` : ""}` : ""}</p>
+              <p className="mt-2 text-xs text-slate-600">{b ? `${b.used} used this year${b.pending ? `, ${b.pending} waiting for a decision` : ""}${b.carried ? `. Includes ${b.carried} from last year` : ""}` : ""}</p>
             </div>
           );
         })}

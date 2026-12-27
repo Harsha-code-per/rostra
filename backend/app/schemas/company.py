@@ -29,6 +29,7 @@ class CompanySettings(BaseModel):
     esi_enabled: bool
     require_two_step: bool
     leave_days: Dict[Literal["PAID", "SICK", "CASUAL"], int]
+    carry_forward: Dict[Literal["PAID", "SICK", "CASUAL"], int]  # unused days that move into the next year, at most
 
 
 class CompanySettingsOut(CompanySettings):

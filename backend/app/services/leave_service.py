@@ -5,8 +5,9 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.clock import today_ist
-from app.models.leave import LeaveRequest, LeaveType, LeaveTypeEnum, LeaveStatus
+from app.core.clock import as_utc, today_ist
+from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType, LeaveTypeEnum, LeaveStatus
+from app.models.company import Company
 from app.models.employee import Employee, EmployeeStatus
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.profile import Profile, UserRole
@@ -33,6 +34,7 @@ async def sync_leave_status(db: AsyncSession, company_id: str) -> None:
         LeaveRequest.status == LeaveStatus.APPROVED,
         LeaveRequest.start_date <= today,
         LeaveRequest.end_date >= today,
+        LeaveRequest.half_day.is_(False),  # they work the other half
     )
     for old, new, condition in ((EmployeeStatus.ACTIVE, EmployeeStatus.ON_LEAVE, away), (EmployeeStatus.ON_LEAVE, EmployeeStatus.ACTIVE, ~away)):
         await db.execute(
@@ -73,12 +75,16 @@ async def apply_for_leave(
     end_date: date,
     reason: str,
     attachment_url: Optional[str] = None,
+    half_day: bool = False,
 ) -> LeaveRequest:
     if end_date < start_date:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="End date cannot be earlier than start date",
         )
+
+    if half_day and start_date != end_date:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A half day is for one date. Send a separate request for the other days.")
 
     if (end_date - start_date).days >= MAX_LEAVE_DAYS:
         raise HTTPException(
@@ -91,6 +97,8 @@ async def apply_for_leave(
     computed_days = len(calendar.working_days(start_date, end_date))
     if not computed_days:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Those days are already off. There is nothing to apply for.")
+    if half_day:
+        computed_days = 0.5
     await assert_months_open(db, company_id, start_date, end_date)
 
     clash = (
@@ -112,13 +120,13 @@ async def apply_for_leave(
     leave_type = await get_or_create_leave_type(db, company_id, leave_type_enum)
     if leave_type.is_paid:
         for year in range(start_date.year, end_date.year + 1):
-            needed = _days_in_year(calendar, start_date, end_date, year)
+            needed = 0.5 if half_day else _days_in_year(calendar, start_date, end_date, year)
             balance = (await get_leave_balances(db, employee.id, company_id, year))[leave_type_enum.value]
             free = balance["remaining"] - balance["pending"]
             if needed > free:
                 raise HTTPException(
                     status.HTTP_400_BAD_REQUEST,
-                    f"That needs {needed} days, but you have {max(0, free)} {leave_type_enum.value.lower()} leave days left for {year}. "
+                    f"That needs {needed:g} {'day' if needed == 1 else 'days'}, but you have {max(0, free):g} {leave_type_enum.value.lower()} leave days left for {year}. "
                     "Apply for fewer days, or use unpaid leave for the rest.",
                 )
 
@@ -129,6 +137,7 @@ async def apply_for_leave(
         start_date=start_date,
         end_date=end_date,
         total_days=computed_days,
+        half_day=half_day,
         reason=reason,
         attachment_url=attachment_url,
         status=LeaveStatus.PENDING,
@@ -149,7 +158,7 @@ async def apply_for_leave(
             user_id=hr_user.id,
             type="LEAVE_SUBMITTED",
             title=f"New Leave Request from {employee.first_name} {employee.last_name}",
-            message=f"{computed_days} day(s) {leave_type_enum.value} leave applied for {start_date} to {end_date}.",
+            message=f"{computed_days:g} day(s) {leave_type_enum.value} leave applied for {start_date} to {end_date}.",
         )
         db.add(notif)
 
@@ -215,6 +224,7 @@ async def review_leave_request(
 
     if new_status == LeaveStatus.APPROVED:
         await assert_months_open(db, company_id, req.start_date, req.end_date)
+    if new_status == LeaveStatus.APPROVED and not req.half_day:  # on a half day they still check in
         calendar = await load_calendar(db, company_id)
         emp = req.employee
 
@@ -279,14 +289,15 @@ async def cancel_leave(db: AsyncSession, leave_id: str, actor: Profile) -> Leave
         if req.start_date <= today_ist() and not is_staff:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "This leave has already started. Ask HR to change it.")
         await assert_months_open(db, actor.company_id, req.start_date, req.end_date)
-        await db.execute(
-            delete(Attendance).where(
-                Attendance.employee_id == req.employee_id,
-                Attendance.work_date.between(req.start_date, req.end_date),
-                Attendance.status == AttendanceStatus.ON_LEAVE,
-                Attendance.check_in.is_(None),
+        if not req.half_day:
+            await db.execute(
+                delete(Attendance).where(
+                    Attendance.employee_id == req.employee_id,
+                    Attendance.work_date.between(req.start_date, req.end_date),
+                    Attendance.status == AttendanceStatus.ON_LEAVE,
+                    Attendance.check_in.is_(None),
+                )
             )
-        )
     req.status = LeaveStatus.CANCELLED
     audit(db, actor, "leave", f"cancelled {req.leave_type.name.value.lower()} leave from {req.start_date:%d %b} to {req.end_date:%d %b %Y}", req.employee)
     if not own:
@@ -300,38 +311,74 @@ def _days_in_year(calendar: WorkCalendar, start: date, end: date, year: int) -> 
     return len(calendar.working_days(max(start, date(year, 1, 1)), min(end, date(year, 12, 31))))
 
 
-async def get_leave_balances(
-    db: AsyncSession, employee_id: str, company_id: str, year: Optional[int] = None
-) -> Dict[str, Dict[str, int]]:
-    """Balances for one calendar year. shortcut: unused days do not carry over, add a carry-forward rule when a customer needs it."""
-    year = year or today_ist().year
+async def get_leave_balances(db: AsyncSession, employee_id: str, company_id: str, year: Optional[int] = None) -> Dict[str, Dict[str, float]]:
+    """Balances for one calendar year. Unused days move into the next year up to the limit of their leave type.
+
+    shortcut: earlier years are counted with today's allowance and limit, keep them per year when a company changes its policy."""
+    this_year = today_ist().year
+    year = year or this_year
+    joined, company_since = (
+        await db.execute(select(Employee.joining_date, Company.created_at).join(Company, Company.id == Employee.company_id).where(Employee.id == employee_id))
+    ).one()
+    # Leave taken before the company used Rostra is unknown, so nothing carries over from those years. HR can add it by hand.
+    first = min(year, max(joined.year, as_utc(company_since).year))
     calendar = await load_calendar(db, company_id)
-    stmt = (
-        select(LeaveRequest)
-        .join(LeaveType)
-        .where(
-            LeaveRequest.company_id == company_id,
-            LeaveRequest.employee_id == employee_id,
-            LeaveRequest.status.in_([LeaveStatus.APPROVED, LeaveStatus.PENDING]),
-            LeaveRequest.start_date <= date(year, 12, 31),
-            LeaveRequest.end_date >= date(year, 1, 1),
+    requests = (
+        await db.execute(
+            select(LeaveRequest)
+            .where(
+                LeaveRequest.company_id == company_id,
+                LeaveRequest.employee_id == employee_id,
+                LeaveRequest.status.in_([LeaveStatus.APPROVED, LeaveStatus.PENDING]),
+                LeaveRequest.start_date <= date(year, 12, 31),
+                LeaveRequest.end_date >= date(first, 1, 1),
+            )
+            .options(selectinload(LeaveRequest.leave_type))
         )
-        .options(selectinload(LeaveRequest.leave_type))
+    ).scalars().all()
+    types = (await db.execute(select(LeaveType).where(LeaveType.company_id == company_id))).scalars().all()
+    quotas = {**DEFAULT_QUOTAS, **{t.name.value: t.default_allocation for t in types}}
+    limits = {t.name.value: t.carry_forward for t in types if t.is_paid}
+    adjustments: Dict[tuple[str, int], float] = {}
+    rows = await db.execute(
+        select(LeaveType.name, LeaveAdjustment.year, LeaveAdjustment.days)
+        .join(LeaveType, LeaveType.id == LeaveAdjustment.leave_type_id)
+        .where(LeaveAdjustment.company_id == company_id, LeaveAdjustment.employee_id == employee_id)
     )
-    result = await db.execute(stmt)
-    used, pending = dict.fromkeys(DEFAULT_QUOTAS, 0), dict.fromkeys(DEFAULT_QUOTAS, 0)
-    for req in result.scalars().all():
-        (used if req.status == LeaveStatus.APPROVED else pending)[req.leave_type.name.value] += _days_in_year(calendar, req.start_date, req.end_date, year)
+    for name, y, days in rows.all():
+        adjustments[name.value, y] = adjustments.get((name.value, y), 0) + float(days)
 
-    alloc_rows = (
-        await db.execute(select(LeaveType.name, LeaveType.default_allocation).where(LeaveType.company_id == company_id))
-    ).all()
-    quotas = {**DEFAULT_QUOTAS, **{n.value: a for n, a in alloc_rows}}
+    out: Dict[str, Dict[str, float]] = {}
+    for y in range(first, year + 1):
+        used, pending = dict.fromkeys(quotas, 0.0), dict.fromkeys(quotas, 0.0)
+        for req in requests:
+            days = _days_in_year(calendar, req.start_date, req.end_date, y)
+            (used if req.status == LeaveStatus.APPROVED else pending)[req.leave_type.name.value] += days / 2 if req.half_day else days
+        before, out = out, {}
+        for name, quota in quotas.items():
+            # Days still open this year can be used until 31 December, so next year does not count on them yet.
+            left = before[name]["allocated"] - before[name]["used"] if before and y <= this_year else 0
+            carried = max(0.0, min(float(limits.get(name, 0)), left))
+            adjusted = adjustments.get((name, y), 0.0)
+            allocated = quota + carried + adjusted
+            out[name] = {
+                "allocated": allocated,
+                "carried": carried,
+                "adjusted": adjusted,
+                "used": used[name],
+                "pending": pending[name],
+                "remaining": max(0.0, allocated - used[name]),
+            }
+    return out
 
-    return {
-        name: {"allocated": allocated, "used": used[name], "pending": pending[name], "remaining": max(0, allocated - used[name])}
-        for name, allocated in quotas.items()
-    }
+
+async def adjust_balance(db: AsyncSession, actor: Profile, employee: Employee, type_enum: LeaveTypeEnum, days: float, reason: str) -> None:
+    """Changes this year's balance for one person, on the record."""
+    leave_type = await get_or_create_leave_type(db, employee.company_id, type_enum)
+    year = today_ist().year
+    db.add(LeaveAdjustment(company_id=employee.company_id, employee_id=employee.id, leave_type_id=leave_type.id, year=year, days=days, reason=reason))
+    audit(db, actor, "leave", f"{'added' if days > 0 else 'took away'} {abs(days):g} {type_enum.value.lower()} leave days for {year}: {reason}", employee)
+    await db.commit()
 
 
 async def list_leave_requests(
@@ -377,7 +424,8 @@ async def list_leave_requests(
             "leave_type": r.leave_type.name.value if r.leave_type else "PAID",
             "start_date": r.start_date,
             "end_date": r.end_date,
-            "total_days": r.total_days,
+            "total_days": float(r.total_days),
+            "half_day": r.half_day,
             "reason": r.reason,
             "attachment_url": r.attachment_url,
             "status": r.status.value,

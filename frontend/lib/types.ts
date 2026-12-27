@@ -2,6 +2,7 @@ export type Role = "SUPER_ADMIN" | "ADMIN" | "HR" | "EMPLOYEE";
 export type EmployeeStatus = "ACTIVE" | "ON_LEAVE" | "TERMINATED";
 export type AttendanceStatus = "PRESENT" | "ABSENT" | "HALF_DAY" | "ON_LEAVE";
 export type LeaveType = "PAID" | "SICK" | "CASUAL" | "UNPAID";
+export type LeaveWithAllowance = Exclude<LeaveType, "UNPAID">;
 export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
 export interface EmergencyContact {
@@ -61,6 +62,7 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   totalDays: number;
+  halfDay: boolean;
   reason: string;
   status: LeaveStatus;
   hrComments?: string;
@@ -70,7 +72,10 @@ export interface LeaveRequest {
 }
 
 export interface LeaveBalance {
+  /** The yearly allowance plus `carried` and `adjusted`. */
   allocated: number;
+  carried: number;
+  adjusted: number;
   used: number;
   pending: number;
   remaining: number;
@@ -202,7 +207,9 @@ export interface CompanySettings {
   pfCapped: boolean;
   esiEnabled: boolean;
   requireTwoStep: boolean;
-  leaveDays: Record<"PAID" | "SICK" | "CASUAL", number>;
+  leaveDays: Record<LeaveWithAllowance, number>;
+  /** Unused days that move into the next year, at most. */
+  carryForward: Record<LeaveWithAllowance, number>;
 }
 
 export interface CompanySettingsView extends CompanySettings {

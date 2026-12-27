@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional, List, Dict
+from typing import Dict, List, Literal, Optional
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 from app.models.leave import LeaveTypeEnum
 
@@ -8,6 +8,7 @@ class LeaveApplyRequest(BaseModel):
     leave_type: LeaveTypeEnum
     start_date: date
     end_date: date
+    half_day: bool = False
     reason: str = Field(min_length=3, max_length=2000)
     attachment_url: Optional[AnyHttpUrl] = None
 
@@ -27,7 +28,8 @@ class LeaveRequestOut(BaseModel):
     leave_type: str
     start_date: date
     end_date: date
-    total_days: int
+    total_days: float
+    half_day: bool = False
     reason: str
     attachment_url: Optional[str] = None
     status: str
@@ -38,10 +40,18 @@ class LeaveRequestOut(BaseModel):
 
 
 class LeaveBalanceItem(BaseModel):
-    allocated: int
-    used: int
-    pending: int = 0
-    remaining: int
+    allocated: float  # the yearly allowance, plus what was carried over and adjusted
+    carried: float = 0
+    adjusted: float = 0
+    used: float
+    pending: float = 0
+    remaining: float
+
+
+class LeaveAdjustmentIn(BaseModel):
+    leave_type: Literal["PAID", "SICK", "CASUAL"]
+    days: float = Field(ge=-366, le=366, multiple_of=0.5)
+    reason: str = Field(min_length=3, max_length=300)
 
 
 class LeaveBalanceResponse(BaseModel):
