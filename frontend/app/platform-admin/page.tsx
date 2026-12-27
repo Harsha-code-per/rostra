@@ -11,6 +11,8 @@ import { formatDate } from "@/lib/utils";
 import { ActivityList } from "@/components/activity/ActivityList";
 import { Dialog } from "@/components/shared/Dialog";
 import { Logo } from "@/components/shared/Logo";
+import { ResetTwoStep } from "@/components/shared/ResetTwoStep";
+import { TwoStepCard } from "@/components/shared/TwoStepCard";
 import { inputClass } from "@/components/shared/AuthShell";
 
 type Plan = CompanyTenant["plan"];
@@ -61,6 +63,7 @@ function EditDialog({ company, onClose, onDone }: { company: CompanyTenant; onCl
         </div>
         <Buttons busy={busy} onClose={onClose} label="Save changes" busyLabel="Saving…" />
       </form>
+      <ResetTwoStep who={company.adminName || "the admin"} of={{ companyId: company.id }} />
     </Dialog>
   );
 }
@@ -252,6 +255,8 @@ export default function PlatformAdminPage() {
           <p className="text-sm text-slate-600 mb-2">You can&rsquo;t see what happens inside a workspace. That stays with the company.</p>
           <ActivityList key={version} scope="platform" />
         </section>
+
+        <TwoStepCard />
       </main>
 
       {editing && <EditDialog company={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}

@@ -6,6 +6,7 @@ import { RostraApi } from "@/lib/api";
 import type { Employee } from "@/lib/types";
 import { EmployeeEditDrawer } from "@/components/employees/EmployeeEditDrawer";
 import { ActivityList } from "@/components/activity/ActivityList";
+import { TwoStepCard } from "@/components/shared/TwoStepCard";
 import { AvatarBadge } from "@/components/shared/AvatarBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
@@ -67,6 +68,8 @@ export default function EmployeeProfilePage() {
           </p>
         </section>
       </div>
+
+      <TwoStepCard />
 
       <section aria-labelledby="seen" className="rounded-3xl p-6 bg-white border border-slate-200 shadow-sm">
         <h2 id="seen" className="text-sm font-bold">Who opened or changed your record</h2>

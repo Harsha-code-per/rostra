@@ -246,8 +246,8 @@ export interface AnalyticsSummary {
 
 export class RostraApi {
   // ---- auth -------------------------------------------------------------
-  static async login(email: string, password: string): Promise<UserSession> {
-    const data = await request<Json>("/auth/login", { method: "POST", body: { email, password }, auth: false });
+  static async login(email: string, password: string, code?: string): Promise<UserSession> {
+    const data = await request<Json>("/auth/login", { method: "POST", body: { email, password, code }, auth: false });
     const u = data.user;
     const s = u.employee;
     const employee: Employee = s
@@ -265,8 +265,30 @@ export class RostraApi {
     };
   }
 
-  static async changePassword(oldPassword: string, newPassword: string): Promise<void> {
-    await request("/auth/change-password", { method: "POST", body: { old_password: oldPassword, new_password: newPassword } });
+  /** Ends every other session and returns the token this one continues with. */
+  static async changePassword(oldPassword: string, newPassword: string): Promise<string> {
+    return (await request<Json>("/auth/change-password", { method: "POST", body: { old_password: oldPassword, new_password: newPassword } })).access_token;
+  }
+
+  static async getTwoStep(): Promise<boolean> {
+    return (await request<Json>("/auth/me")).two_step;
+  }
+
+  static async setUpTwoStep(password: string): Promise<{ secret: string; uri: string; qr: string }> {
+    return request("/auth/two-step/setup", { method: "POST", body: { password } });
+  }
+
+  static async enableTwoStep(code: string): Promise<string[]> {
+    return (await request<Json>("/auth/two-step/enable", { method: "POST", body: { code } })).recovery_codes;
+  }
+
+  static async disableTwoStep(password: string, code: string): Promise<void> {
+    await request("/auth/two-step/disable", { method: "POST", body: { password, code } });
+  }
+
+  /** For someone who lost their phone: by HR for an employee, or by Rostra staff for a company's admin. */
+  static async resetTwoStep(of: { employeeId: string } | { companyId: string }): Promise<void> {
+    await request("employeeId" in of ? `/employees/${of.employeeId}/two-step` : `/super-admin/companies/${of.companyId}/admin-two-step`, { method: "DELETE" });
   }
 
   static async forgotPassword(email: string): Promise<void> {

@@ -1,7 +1,9 @@
 FROM python:3.14-slim
 
+# Render serves every request through Cloudflare, which sets cf-connecting-ip itself. Empty this on hosts that do not.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    CLIENT_IP_HEADER=cf-connecting-ip \
     PATH="/app/.venv/bin:$PATH"
 
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv

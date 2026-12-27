@@ -47,7 +47,7 @@ export default function TrustPage() {
           <section>
             <h2>Can you see our data?</h2>
             <div>
-              <p>Not through Rostra. Our console can open or suspend a workspace, but it cannot show an employee, an attendance sheet or a payslip.</p>
+              <p>Not through Rostra. Our console can open or suspend a workspace, change its plan, and switch off two-step sign-in for an admin who lost their phone. It cannot show an employee, an attendance sheet or a payslip. Everything we do to your workspace is in your change log.</p>
               <p>We do run the database underneath, as every online service does, so the two of us who built Rostra could technically reach it.</p>
             </div>
           </section>
@@ -76,7 +76,8 @@ export default function TrustPage() {
                 <li>New people get a one-time password and can do nothing with it except choose their own. It stops working after 7 days.</li>
                 <li>Changing a password ends every session that was already open.</li>
                 <li>Sessions end after 24 hours. Password reset links work once, for an hour.</li>
-                <li>Repeated sign-in attempts are slowed down.</li>
+                <li>Two-step sign-in is available to everyone: a code from your phone, on top of the password. We store its key encrypted.</li>
+                <li>Ten wrong passwords or codes for one account within 15 minutes, and it has to wait, wherever the attempts come from.</li>
                 <li>Nobody can give themselves a higher role.</li>
               </ul>
             </div>
@@ -85,7 +86,7 @@ export default function TrustPage() {
           <section>
             <h2>What don’t you have yet?</h2>
             <div>
-              <p>Two-step sign-in, and outside certification such as ISO 27001. If your company needs either of these, tell us before you sign up.</p>
+              <p>Outside certification such as ISO 27001, and a way for an admin to require two-step sign-in from everyone. If your company needs either of these, tell us before you sign up.</p>
             </div>
           </section>
         </div>

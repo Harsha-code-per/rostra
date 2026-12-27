@@ -13,6 +13,7 @@ from app.services.audit_service import record, record_view
 from app.services.calendar_service import assert_months_open
 from app.services.leave_service import sync_leave_status
 from app.services.payroll_service import headcount, set_salary
+from app.services.sign_in_service import turn_off
 from app.schemas.employee import EmployeeOut, EmployeeUpdate
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
@@ -218,3 +219,15 @@ async def update_employee(
     await db.refresh(emp)
     await db.refresh(emp, ["salary_structure"])
     return employee_to_out(emp)
+
+
+@router.delete("/{id_or_emp_id}/two-step", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_two_step(id_or_emp_id: str, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """For someone who lost both their phone and their recovery codes. Their password is still needed to sign in."""
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
+    if role_value(emp.profile.role) not in MANAGED_ROLES.get(role_value(current_user.role), set()):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot reset two-step sign-in for this person")
+    if emp.profile.totp_enabled:
+        turn_off(emp.profile)
+        record(db, current_user, "people", "turned off two-step sign-in", emp)
+        await db.commit()

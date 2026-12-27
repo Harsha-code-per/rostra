@@ -8,7 +8,7 @@ import type { Employee, UserSession } from "./types";
 interface AuthContextType {
   user: UserSession | null;
   isLoading: boolean;
-  login: (email: string, pass: string) => Promise<UserSession>;
+  login: (email: string, pass: string, code?: string) => Promise<UserSession>;
   logout: () => void;
   updateCurrentUserEmployee: (updates: Partial<Employee>) => void;
   resetPermanentPassword: (newPassword: string, oldPassword: string) => Promise<void>;
@@ -52,8 +52,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [logout]);
 
-  const login = async (email: string, pass: string) => {
-    const session = await RostraApi.login(email, pass);
+  const login = async (email: string, pass: string, code?: string) => {
+    const session = await RostraApi.login(email, pass, code);
     setUser(session);
     persist(session);
     return session;
@@ -61,9 +61,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetPermanentPassword = async (newPassword: string, oldPassword: string) => {
     if (!user) throw new Error("No active session");
-    await RostraApi.changePassword(oldPassword, newPassword);
-    // The server invalidates tokens issued before the change, so sign in again to get a fresh one.
-    const session = await RostraApi.login(user.email, newPassword);
+    const token = await RostraApi.changePassword(oldPassword, newPassword);
+    const session = { ...user, token, mustChangePassword: false };
     setUser(session);
     persist(session);
   };

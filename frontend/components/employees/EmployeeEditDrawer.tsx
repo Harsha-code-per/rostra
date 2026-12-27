@@ -8,6 +8,7 @@ import { todayInIndia } from "@/lib/utils";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog } from "@/components/shared/Dialog";
+import { ResetTwoStep } from "@/components/shared/ResetTwoStep";
 import { inputClass } from "@/components/shared/AuthShell";
 
 interface Props {
@@ -113,6 +114,7 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
           <Save className="w-4 h-4" aria-hidden="true" /> {busy ? "Saving…" : "Save changes"}
         </button>
       </div>
+      {isStaff && user?.employee.employeeId !== employee.employeeId && <ResetTwoStep who={employee.firstName} of={{ employeeId: employee.employeeId }} />}
     </form>
   );
 }

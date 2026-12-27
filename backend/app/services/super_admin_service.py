@@ -14,6 +14,7 @@ from app.models.employee import Employee, EmployeeStatus
 from app.models.leave import LeaveType, LeaveTypeEnum
 from app.models.inquiry import Inquiry
 from app.services.audit_service import record
+from app.services.sign_in_service import turn_off
 from app.services.email_service import email_service
 from app.config import settings
 from app.schemas.super_admin import (
@@ -220,6 +221,16 @@ async def update_tenant(db: AsyncSession, company_id: str, data: CompanyUpdateRe
         company.name, company.plan, company.max_employees = data.name.strip(), data.plan, limit
         record(db, actor, "workspace", f"changed {', '.join(changes)}", company_id=company_id)
     return await _saved(db, company_id)
+
+
+async def reset_admin_two_step(db: AsyncSession, company_id: str, actor: Profile) -> None:
+    """Nobody inside the company can do this for its owner. The owner's password is still needed, and staff never see it."""
+    company = await _tenant(db, company_id)
+    owner = await db.get(Profile, company.owner_id) if company.owner_id else None
+    if owner and owner.totp_enabled:
+        turn_off(owner)
+        record(db, actor, "workspace", "turned off two-step sign-in for the company admin", company_id=company_id)
+        await db.commit()
 
 
 async def list_platform_activity(db: AsyncSession, limit: int, offset: int) -> list[dict]:

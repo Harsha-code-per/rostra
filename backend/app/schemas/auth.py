@@ -7,6 +7,30 @@ from app.models.profile import UserRole
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    code: Optional[str] = Field(default=None, max_length=30)  # second step, when the account uses one
+
+
+class TwoStepSetupRequest(BaseModel):
+    password: str
+
+
+class TwoStepSetupOut(BaseModel):
+    secret: str
+    uri: str
+    qr: str
+
+
+class TwoStepEnableRequest(BaseModel):
+    code: str = Field(max_length=30)
+
+
+class RecoveryCodesOut(BaseModel):
+    recovery_codes: list[str]
+
+
+class TwoStepDisableRequest(BaseModel):
+    password: str
+    code: str = Field(max_length=30)
 
 
 class PasswordChangeRequest(BaseModel):
@@ -70,6 +94,7 @@ class UserOut(BaseModel):
     company_name: Optional[str] = None
     must_reset_password: bool = False
     is_active: bool = True
+    two_step: bool = False
     employee: Optional[EmployeeSummary] = None
 
 
