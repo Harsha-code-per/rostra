@@ -4,6 +4,7 @@ import enum
 from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from app.database import Base
+from app.models.employee import EmployeeStatus
 
 
 class UserRole(str, enum.Enum):
@@ -31,4 +32,9 @@ class Profile(Base):
     company = relationship("Company", foreign_keys=[company_id], back_populates="profiles")
     employee = relationship("Employee", back_populates="profile", uselist=False, cascade="all, delete-orphan")
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def may_sign_in(self) -> bool:
+        """False once disabled or once HR marks the person as terminated. Needs `employee` loaded."""
+        return self.is_active and not (self.employee and self.employee.status == EmployeeStatus.TERMINATED)
 

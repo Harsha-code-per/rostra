@@ -340,14 +340,20 @@ async def test_employee_wage_privacy_and_analytics_rbac(client: AsyncClient):
     for emp in alex_list:
         if emp["employee_id"] == "EMP-003":
             assert emp["wage"] > 0
+            assert emp["phone"] and emp["address"] and emp["emergency_contact"]
         else:
             assert emp["wage"] == 0.0
+            assert not (emp["phone"] or emp["address"] or emp["emergency_contact"])
+    colleague = (await client.get("/api/v1/employees/EMP-002", headers=alex_headers)).json()
+    assert not (colleague["wage"] or colleague["phone"] or colleague["address"] or colleague["emergency_contact"])
 
     # 2. Sarah (HR) querying employees list: all wages visible
     hr_list_res = await client.get("/api/v1/employees", headers=hr_headers)
     assert hr_list_res.status_code == 200
     hr_list = hr_list_res.json()
     assert all(e["wage"] > 0 for e in hr_list)
+    alex = next(e for e in hr_list if e["employee_id"] == "EMP-003")
+    assert alex["phone"] and alex["address"] and alex["emergency_contact"]
 
     # 3. Alex attempting to access executive analytics -> 403 Forbidden
     alex_dash_res = await client.get("/api/v1/analytics/dashboard", headers=alex_headers)

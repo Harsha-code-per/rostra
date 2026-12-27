@@ -12,7 +12,7 @@ from app.config import settings
 from app.database import get_db
 from app.core.security import verify_password, get_password_hash, create_access_token
 from app.core.limiter import limiter
-from app.core.permissions import get_current_user, role_value
+from app.core.permissions import MANAGED_ROLES, get_current_user, role_value
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee
 from app.models.reset_token import PasswordResetToken
@@ -52,7 +52,7 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if not profile.is_active:
+    if not profile.may_sign_in:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account has been deactivated or disabled",
@@ -141,7 +141,7 @@ async def forgot_password(
     profile = result.scalar_one_or_none()
 
     # Always return 200 message to prevent account enumeration
-    if not profile or not profile.is_active:
+    if not profile or not profile.may_sign_in:
         return {"message": "If this email exists, a password reset link has been dispatched."}
 
     recipient_name = f"{profile.employee.first_name} {profile.employee.last_name}" if profile.employee else profile.email.split("@")[0]
@@ -194,7 +194,7 @@ async def register(
     user_role = role_value(current_user.role)
 
     # 1. Role whitelist: who may create which role. SUPER_ADMIN is never creatable via the API.
-    allowed_targets = {"ADMIN": {"HR", "EMPLOYEE"}, "HR": {"EMPLOYEE"}}.get(user_role)
+    allowed_targets = MANAGED_ROLES.get(user_role)
     target_role = req.role or UserRole.EMPLOYEE
     target_role_str = role_value(target_role)
     if allowed_targets is None:

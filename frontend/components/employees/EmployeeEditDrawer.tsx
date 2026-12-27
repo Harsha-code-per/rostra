@@ -75,6 +75,7 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
               <option value="TERMINATED">Terminated</option>
             </select>
           </Field>
+          {f.status === "TERMINATED" && <p role="status" className="sm:col-span-3 text-sm text-slate-800">Once you save, {employee.firstName} is signed out and cannot sign in. Their records stay, and you can undo this.</p>}
         </fieldset>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
