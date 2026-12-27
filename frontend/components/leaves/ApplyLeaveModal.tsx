@@ -19,6 +19,7 @@ export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalP
   const [leaveType, setLeaveType] = useState<LeaveType>("SICK");
   const [startDate, setStartDate] = useState(todayInIndia());
   const [endDate, setEndDate] = useState(todayInIndia());
+  const [halfDay, setHalfDay] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,12 +27,14 @@ export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalP
 
   const invalidRange = !startDate || !endDate || endDate < startDate;
 
+  const oneDay = startDate === endDate;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const { totalDays } = await RostraApi.applyLeave({ leaveType, startDate, endDate, reason: reason.trim() });
-      toast.success("Leave request sent to HR", { description: `${totalDays} working day${totalDays === 1 ? "" : "s"}` });
+      const { totalDays } = await RostraApi.applyLeave({ leaveType, startDate, endDate, halfDay: halfDay && oneDay, reason: reason.trim() });
+      toast.success("Leave request sent to HR", { description: totalDays === 0.5 ? "Half a day" : `${totalDays} working day${totalDays === 1 ? "" : "s"}` });
       onApplied?.();
       onClose();
     } catch (err) {
@@ -63,6 +66,11 @@ export function ApplyLeaveModal({ isOpen, onClose, onApplied }: ApplyLeaveModalP
             <input id="leave-end" type="date" required min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} className={inputClass} />
           </div>
         </div>
+        {oneDay && (
+          <label className="flex items-center gap-2.5 text-sm font-semibold text-slate-800">
+            <input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} className="h-5 w-5 accent-slate-900" /> Only half of this day
+          </label>
+        )}
         <p role="status" className={`text-sm font-semibold ${invalidRange ? "text-red-700" : "text-cyan-800"}`}>
           {invalidRange ? "The end date must be on or after the start date." : "Weekly offs and holidays in between do not use up leave."}
         </p>

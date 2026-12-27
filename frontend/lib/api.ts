@@ -16,6 +16,7 @@ import type {
   ImportResult,
   LeaveBalance,
   LeaveRequest,
+  LeaveWithAllowance,
   MyConnections,
   NotificationItem,
   PayBreakdown,
@@ -182,6 +183,7 @@ function mapLeave(l: Json): LeaveRequest {
     startDate: l.start_date,
     endDate: l.end_date,
     totalDays: l.total_days,
+    halfDay: l.half_day ?? false,
     reason: l.reason ?? "",
     status: l.status,
     hrComments: l.hr_comments ?? undefined,
@@ -484,13 +486,14 @@ export class RostraApi {
     leaveType: LeaveRequest["leaveType"];
     startDate: string;
     endDate: string;
+    halfDay?: boolean;
     reason: string;
     attachmentUrl?: string;
   }): Promise<LeaveRequest> {
     return mapLeave(
       await request("/leaves", {
         method: "POST",
-        body: { leave_type: r.leaveType, start_date: r.startDate, end_date: r.endDate, reason: r.reason, attachment_url: r.attachmentUrl || null },
+        body: { leave_type: r.leaveType, start_date: r.startDate, end_date: r.endDate, half_day: r.halfDay ?? false, reason: r.reason, attachment_url: r.attachmentUrl || null },
       })
     );
   }
@@ -502,6 +505,14 @@ export class RostraApi {
 
   static async cancelLeave(leaveId: string): Promise<LeaveRequest> {
     return mapLeave(await request(`/leaves/${leaveId}/cancel`, { method: "PATCH" }));
+  }
+
+  static async getLeaveBalancesOf(employeeId: string): Promise<Record<string, LeaveBalance>> {
+    return request(`/leaves/balances/${encodeURIComponent(employeeId)}`);
+  }
+
+  static async adjustLeave(employeeId: string, leaveType: LeaveWithAllowance, days: number, reason: string): Promise<Record<string, LeaveBalance>> {
+    return request(`/leaves/balances/${encodeURIComponent(employeeId)}`, { method: "POST", body: { leave_type: leaveType, days, reason } });
   }
 
   static async getLeaveBalances(): Promise<Record<string, LeaveBalance>> {

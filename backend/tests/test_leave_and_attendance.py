@@ -6,6 +6,7 @@ from sqlalchemy import select, update
 from app.core import clock
 from app.core.clock import today_ist
 from app.models.attendance import Attendance
+from app.models.company import Company
 from app.models.employee import Employee
 from app.models.profile import Profile
 from tests.test_security_regressions import _first_sign_in, _login, _new_user, _tenant
@@ -120,3 +121,57 @@ async def test_one_time_password_opens_nothing_else_and_expires(client: AsyncCli
     await db_session.execute(update(Profile).where(Profile.email == user["email"]).values(created_at=old))
     await db_session.commit()
     assert (await _login(client, user["email"], user["password"])).status_code == 403
+
+
+async def test_half_a_day_uses_half_a_day(client: AsyncClient):
+    admin, user, me = await _employee(client)
+    july = date(today_ist().year, 7, 1)  # the balance is per year, so the day has to be in this one
+    mon = july + timedelta(days=(7 - july.weekday()) % 7)
+    half = {"leave_type": "PAID", "start_date": str(mon), "end_date": str(mon), "reason": "Dentist", "half_day": True}
+    two_days = await client.post("/api/v1/leaves", json={**half, "end_date": str(mon + timedelta(days=1))}, headers=me)
+    assert two_days.status_code == 400 and "one date" in two_days.json()["detail"]
+    leave = (await client.post("/api/v1/leaves", json=half, headers=me)).json()
+    assert (leave["total_days"], leave["half_day"]) == (0.5, True)
+    assert (await client.patch(f"/api/v1/leaves/{leave['id']}/approve", headers=admin)).status_code == 200
+    paid = (await client.get("/api/v1/leaves/me", headers=me)).json()["balances"]["PAID"]
+    assert paid["used"] == 0.5 and paid["remaining"] == paid["allocated"] - 0.5
+    # They still work the other half, so they are not marked as away.
+    today = today_ist()
+    now = (await client.post("/api/v1/leaves", json={**half, "leave_type": "UNPAID", "start_date": str(today), "end_date": str(today)}, headers=me))
+    if now.status_code == 201:  # not on a weekend
+        await client.patch(f"/api/v1/leaves/{now.json()['id']}/approve", headers=admin)
+        assert (await client.get("/api/v1/employees/me", headers=me)).json()["status"] == "ACTIVE"
+
+
+async def test_unused_days_carry_over_up_to_the_limit(client: AsyncClient, db_session):
+    admin, user, me = await _employee(client)
+    year = today_ist().year
+    emp = (await db_session.execute(select(Employee).where(Employee.employee_id == user["employee_id"]))).scalar_one()
+    company_id, code = emp.company_id, emp.employee_id
+    emp.joining_date = date(year - 3, 1, 1)
+    await db_session.commit()
+    settings = (await client.get("/api/v1/company/settings", headers=admin)).json()
+    assert settings["carry_forward"] == {"PAID": 0, "SICK": 0, "CASUAL": 0}
+    settings |= {"leave_days": {"PAID": 10, "SICK": 5, "CASUAL": 5}, "carry_forward": {"PAID": 15, "SICK": 0, "CASUAL": 0}}
+    assert (await client.put("/api/v1/company/settings", json=settings, headers=admin)).status_code == 200
+
+    async def paid():
+        return (await client.get(f"/api/v1/leaves/balances/{code}", headers=admin)).json()["PAID"]
+
+    assert (await paid())["carried"] == 0  # the company is new here, so earlier years are unknown
+    since = datetime(year - 2, 3, 1, tzinfo=timezone.utc)
+    await db_session.execute(update(Company).where(Company.id == company_id).values(created_at=since))
+    await db_session.commit()
+    monday = date(year - 1, 6, 1) + timedelta(days=(7 - date(year - 1, 6, 1).weekday()) % 7)
+    taken = await _apply(client, me, monday, monday + timedelta(days=2))
+    await client.patch(f"/api/v1/leaves/{taken.json()['id']}/approve", headers=admin)
+    # 10 left two years ago, then 10 + 10 - 3 = 17 left last year, of which 15 may move on.
+    assert await paid() == {"allocated": 25, "carried": 15, "adjusted": 0, "used": 0, "pending": 0, "remaining": 25}
+
+    fix = {"leave_type": "PAID", "days": -2.5, "reason": "Paid out in January"}
+    assert (await client.post(f"/api/v1/leaves/balances/{code}", json=fix, headers=me)).status_code == 403
+    assert (await client.post(f"/api/v1/leaves/balances/{code}", json={**fix, "days": 0.3}, headers=admin)).status_code == 422
+    changed = (await client.post(f"/api/v1/leaves/balances/{code}", json=fix, headers=admin)).json()["PAID"]
+    assert (changed["adjusted"], changed["remaining"]) == (-2.5, 22.5)
+    log = (await client.get("/api/v1/activity", headers=admin)).json()
+    assert log[0]["summary"] == f"took away 2.5 paid leave days for {year}: Paid out in January"

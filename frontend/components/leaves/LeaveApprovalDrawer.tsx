@@ -57,7 +57,7 @@ export function LeaveApprovalDrawer({ request, onClose, onReviewed }: Props) {
         <AvatarBadge name={request.employeeName} department={request.department} size="md" />
         <div>
           <p className="font-bold text-slate-900">{request.employeeName}</p>
-          <p className="text-sm text-slate-600">{request.department} · {request.totalDays} day(s) {request.leaveType.toLowerCase()}</p>
+          <p className="text-sm text-slate-600">{request.department} · {request.halfDay ? "half a day" : `${request.totalDays} day(s)`} {request.leaveType.toLowerCase()}</p>
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-3 mb-4 text-sm">

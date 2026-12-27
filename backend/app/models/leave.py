@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 import enum
-from sqlalchemy import Column, String, Date, DateTime, Integer, Boolean, ForeignKey, Enum as SAEnum, Text, UniqueConstraint, Index
+from sqlalchemy import Column, String, Date, DateTime, Integer, Boolean, ForeignKey, Enum as SAEnum, Numeric, Text, UniqueConstraint, Index, false
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -31,6 +31,7 @@ class LeaveType(Base):
     name = Column(SAEnum(LeaveTypeEnum, native_enum=False), nullable=False)
     is_paid = Column(Boolean, default=True, nullable=False)
     default_allocation = Column(Integer, default=12, nullable=False)
+    carry_forward = Column(Integer, default=0, server_default="0", nullable=False)  # unused days that move into the next year, at most
     description = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -52,7 +53,8 @@ class LeaveRequest(Base):
     leave_type_id = Column(String(36), ForeignKey("leave_types.id", ondelete="RESTRICT"), nullable=False, index=True)
     start_date = Column(Date, nullable=False)
     end_date = Column(Date, nullable=False)
-    total_days = Column(Integer, default=1, nullable=False)
+    half_day = Column(Boolean, default=False, server_default=false(), nullable=False)  # only for a single day
+    total_days = Column(Numeric(5, 1), default=1, nullable=False)
     reason = Column(Text, nullable=False)
     attachment_url = Column(Text, nullable=True)
     status = Column(SAEnum(LeaveStatus, native_enum=False, length=20), default=LeaveStatus.PENDING, nullable=False, index=True)
@@ -67,3 +69,17 @@ class LeaveRequest(Base):
     leave_type = relationship("LeaveType", back_populates="requests")
     reviewer = relationship("Profile", foreign_keys=[reviewed_by])
 
+
+class LeaveAdjustment(Base):
+    """Days HR adds to or takes from one balance, such as those brought from an earlier system."""
+
+    __tablename__ = "leave_adjustments"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    company_id = Column(String(36), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    leave_type_id = Column(String(36), ForeignKey("leave_types.id", ondelete="CASCADE"), nullable=False)
+    year = Column(Integer, nullable=False)
+    days = Column(Numeric(5, 1), nullable=False)
+    reason = Column(String(300), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)

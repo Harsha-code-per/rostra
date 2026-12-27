@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-150%20passing-3b3bf2" />
-  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-49%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-153%20passing-3b3bf2" />
+  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-50%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
 </p>
@@ -36,7 +36,7 @@ Rostra puts all three on one record. A check-in, an approved leave day and a pay
 | For | Capabilities |
 |---|---|
 | **Employees** | One-tap check-in and out with a live timer, attendance history and monthly summary, leave balances and requests, payslips by month with a reason for every line and PDF download, profile, and a list of who opened or changed their record |
-| **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory, onboarding with one-time passwords, import of up to 500 people from a spreadsheet, salaries with a start month, payroll checks and month close, register with CSV export, company settings and holidays, change log, analytics |
+| **HR and admins** | Company attendance board for any date with manual corrections for missed check-ins, leave approvals (a request can be decided exactly once), employee directory, onboarding with one-time passwords, import of up to 500 people from a spreadsheet, leave balances with carry-over and corrections, salaries with a start month, payroll checks and month close, register with CSV export, company settings and holidays, change log, analytics |
 | **Platform owner** | Create customer workspaces, change their name, plan and employee limit, suspend or reactivate a workspace (everyone in it is locked out immediately), triage website inquiries, see what platform staff changed. Can run on its own address |
 
 ## AI, optional and off by default
@@ -95,9 +95,9 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 150 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
+| Backend | 153 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
-| End-to-end | 49 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
+| End-to-end | 50 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
 | CI | GitHub Actions runs all of the above, and applies migrations to a Postgres service container |
 
@@ -166,7 +166,7 @@ All routes live under `/api/v1`. Every route except sign-in, password reset and 
 | Auth | `POST /auth/login`, `/auth/change-password`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/register`, `GET /auth/me` |
 | Employees | `GET /employees`, `POST /employees/import`, `GET/PUT /employees/{id}`, `GET /employees/me` |
 | Attendance | `POST /attendance/check-in`, `/attendance/check-out`, `GET /attendance/me`, `GET /attendance?date=`, `PUT /attendance/override` |
-| Leave | `POST /leaves`, `GET /leaves`, `GET /leaves/me`, `PATCH /leaves/{id}/approve`, `/reject`, `/cancel` |
+| Leave | `POST /leaves`, `GET /leaves`, `GET /leaves/me`, `GET/POST /leaves/balances/{employee}`, `PATCH /leaves/{id}/approve`, `/reject`, `/cancel` |
 | Payroll | `GET /payroll/me`, `GET /payroll/{id}?month=&year=`, `PUT /payroll/{id}/salary`, `GET /payroll/register?year=&month=`, `POST /payroll/runs`, `DELETE /payroll/runs/{year}/{month}` |
 | Company | `GET/PUT /company/settings`, `GET /company/export`, `GET/POST /company/holidays`, `DELETE /company/holidays/{day}`, `GET /activity`, `GET /activity/me` |
 | Analytics | `GET /analytics/dashboard` |

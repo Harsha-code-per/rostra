@@ -160,20 +160,33 @@ def count_days(
     start: date,
     end: date,
     attendance: Dict[date, Attendance],
-    leaves: List[tuple[date, date, bool]],
+    leaves: List[tuple[date, date, bool, bool]],
     today: date,
 ) -> Dict[str, Any]:
-    """Decides each working day once: worked, paid leave, or loss of pay. Weekly offs and holidays are paid."""
+    """Decides each working day once: worked, paid leave, or loss of pay. Weekly offs and holidays are paid.
+
+    `leaves` holds approved leave as (first day, last day, paid, half day)."""
     present = paid_leave = lost = ZERO
     unrecorded, open_days = [], []
     half = Decimal("0.5")
     working = calendar.working_days(start, end)
     for day in working:
         rec = attendance.get(day)
-        on_leave = next((is_paid for s, e, is_paid in leaves if s <= day <= e), None)
+        on_leave, half_leave = next(((is_paid, is_half) for s, e, is_paid, is_half in leaves if s <= day <= e), (None, False))
         if rec and rec.check_in and not rec.check_out and day < today:
             open_days.append(day)
-        if rec and rec.status == AttendanceStatus.PRESENT:
+        if half_leave:  # each half is decided on its own, however long they worked
+            paid_leave += half * on_leave
+            lost += half * (not on_leave)
+            if rec and rec.status in (AttendanceStatus.PRESENT, AttendanceStatus.HALF_DAY):
+                present += half
+            elif rec and rec.status == AttendanceStatus.ON_LEAVE:
+                paid_leave += half
+            elif rec or day < today:
+                lost += half
+                if not rec:
+                    unrecorded.append(day)
+        elif rec and rec.status == AttendanceStatus.PRESENT:
             present += 1
         elif rec and rec.status == AttendanceStatus.HALF_DAY:
             present += half
@@ -262,7 +275,7 @@ async def build_payslips(
     leaves = _group(
         (
             await db.execute(
-                select(LeaveRequest.employee_id, LeaveRequest.start_date, LeaveRequest.end_date, LeaveType.is_paid)
+                select(LeaveRequest.employee_id, LeaveRequest.start_date, LeaveRequest.end_date, LeaveType.is_paid, LeaveRequest.half_day)
                 .join(LeaveType)
                 .where(
                     LeaveRequest.company_id == company.id,
@@ -292,7 +305,7 @@ async def build_payslips(
             start,
             end,
             {a.work_date: a for a in attendance.get(emp.id, [])},
-            [(lv.start_date, lv.end_date, lv.is_paid) for lv in leaves.get(emp.id, [])],
+            [(lv.start_date, lv.end_date, lv.is_paid, lv.half_day) for lv in leaves.get(emp.id, [])],
             today,
         )
         history = revisions.get(emp.id, [])

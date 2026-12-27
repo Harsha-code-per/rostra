@@ -8,6 +8,7 @@ import { todayInIndia } from "@/lib/utils";
 import { RostraApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog } from "@/components/shared/Dialog";
+import { LeaveBalances } from "@/components/employees/LeaveBalances";
 import { ResetTwoStep } from "@/components/shared/ResetTwoStep";
 import { inputClass } from "@/components/shared/AuthShell";
 
@@ -120,10 +121,12 @@ function EditForm({ employee, onClose, onSaved }: { employee: Employee; onClose:
 }
 
 export function EmployeeEditDrawer({ employee, isOpen, onClose, onSaved }: Props) {
+  const { user } = useAuth();
   if (!isOpen || !employee) return null;
   return (
     <Dialog title="Edit profile" description={`${employee.firstName} ${employee.lastName} (${employee.employeeId})`} onClose={onClose} className="max-w-xl">
       <EditForm employee={employee} onClose={onClose} onSaved={onSaved} />
+      {(user?.role === "ADMIN" || user?.role === "HR") && <LeaveBalances employeeId={employee.employeeId} />}
     </Dialog>
   );
 }

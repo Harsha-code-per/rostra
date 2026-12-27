@@ -4,7 +4,7 @@ from app.models.company import Company, Holiday
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee, EmployeeStatus
 from app.models.attendance import Attendance, AttendanceStatus
-from app.models.leave import LeaveType, LeaveRequest, LeaveTypeEnum, LeaveStatus
+from app.models.leave import LeaveAdjustment, LeaveType, LeaveRequest, LeaveTypeEnum, LeaveStatus
 from app.models.payroll import PayrollRun, Payslip, SalaryRevision, SalaryStructure
 from app.models.notification import Notification
 from app.models.inquiry import Inquiry
@@ -23,6 +23,7 @@ __all__ = [
     "EmployeeStatus",
     "Attendance",
     "AttendanceStatus",
+    "LeaveAdjustment",
     "LeaveType",
     "LeaveRequest",
     "LeaveTypeEnum",

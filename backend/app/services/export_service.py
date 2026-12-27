@@ -15,7 +15,7 @@ from app.models.attendance import Attendance
 from app.models.audit import AuditEvent
 from app.models.company import Company, Holiday
 from app.models.employee import Employee
-from app.models.leave import LeaveRequest, LeaveType
+from app.models.leave import LeaveAdjustment, LeaveRequest, LeaveType
 from app.models.payroll import PayrollRun, Payslip, SalaryRevision
 from app.models.profile import Profile
 
@@ -24,6 +24,7 @@ FILES = {
     "attendance": (Attendance, Attendance.work_date),
     "leave-types": (LeaveType, LeaveType.name),
     "leave-requests": (LeaveRequest, LeaveRequest.start_date),
+    "leave-corrections": (LeaveAdjustment, LeaveAdjustment.created_at),
     "holidays": (Holiday, Holiday.day),
     "salary-history": (SalaryRevision, SalaryRevision.effective_from),
     "closed-months": (PayrollRun, PayrollRun.finalized_at),
