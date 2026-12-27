@@ -50,6 +50,7 @@ Import the repo, root directory `frontend`. Environment variables:
 ## Before the first paying customer
 
 - **Vercel Hobby is for non-commercial use.** Charging customers breaks its terms. The web app is fully client-rendered, so it can move to Cloudflare Pages (free, commercial use allowed) or Vercel Pro with no code changes.
+- **The landing page film uses bandwidth.** It is static and served from the CDN, so traffic never reaches the API or the database, and repeat visits download nothing. A first visit that watches to the end costs 10 to 15 MB on a desktop and 8 to 10 MB on a phone. Vercel Hobby includes 100 GB a month, roughly 7,000 to 10,000 such visits. For a big launch, serve `public/film` from a host without bandwidth charges (Cloudflare Pages or R2).
 - Render free web services and Neon free projects have no SLA. Move up a tier when uptime becomes a contractual promise.
 - Get a custom domain, authenticate it in Brevo (SPF and DKIM) so mail stops landing in spam, and run a trademark search for the name.
 - Neon free keeps only a short point-in-time history. Export `pg_dump` regularly until you are on a paid plan.

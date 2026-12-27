@@ -3,18 +3,19 @@ import { expectNoA11yViolations, signIn } from "./helpers";
 
 test("landing page tells the story and links to contact @mobile", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Count everyone in.");
-  await expect(page.getByRole("heading", { name: /afternoons back/i })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Count everyone in\./);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
   await expect(page.getByRole("link", { name: "Request a workspace" }).first()).toHaveAttribute("href", "/contact");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });
 
 test("pricing shows three plans and Enterprise preselects on the form", async ({ page }) => {
-  await page.goto("/");
-  const pricing = page.locator("#pricing");
-  for (const t of ["Starter", "Growth", "Enterprise", "₹999", "₹3,999", "Up to 25 employees", "Up to 100 employees", "Unlimited employees"]) {
+  await page.goto("/#pricing");
+  const pricing = page.getByRole("list", { name: "Pricing" });
+  for (const t of ["Starter", "Growth", "Enterprise", "₹999", "₹3,999", "up to 25 employees", "up to 100 employees", "unlimited employees"]) {
     await expect(pricing.getByText(t, { exact: false }).first()).toBeAttached();
   }
-  await pricing.getByRole("link", { name: "Talk to us" }).click();
+  await pricing.getByRole("link", { name: "Enterprise" }).click();
   await expect(page.getByLabel("Plan")).toHaveValue("Enterprise");
 });
 
@@ -23,15 +24,38 @@ test("landing page has no horizontal scroll @mobile", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("landing demos work", async ({ page }) => {
+// Focusing a control in another beat has to bring that beat on screen, or keyboard users would be lost.
+test("landing demos work from the keyboard @mobile", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Check in" }).scrollIntoViewIfNeeded();
+  await expect(page.locator("[data-film]")).toBeAttached();
+  await page.getByRole("button", { name: "Check in" }).focus();
   await page.getByRole("button", { name: "Check in" }).click();
   await expect(page.getByRole("button", { name: "Check out" })).toBeVisible();
-  await page.getByRole("button", { name: "Approve Priya's request" }).click();
-  await expect(page.getByText("2 days approved")).toBeVisible();
-  await page.getByLabel(/Monthly gross/).fill("100000");
-  await expect(page.getByText("₹93,800")).toBeVisible();
+  await page.getByRole("button", { name: "Approve Priya’s request" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "2 days approved" })).toBeVisible();
+  await page.getByLabel(/Take-home on/).focus();
+  await page.getByLabel(/Take-home on/).fill("100000");
+  await expect(page.getByText("₹93,800")).toBeInViewport();
+});
+
+test("landing page downloads no video for reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const videos: string[] = [];
+  page.on("request", (r) => r.url().endsWith(".mp4") && videos.push(r.url()));
+  await page.goto("/#pricing");
+  await expect(page.getByRole("list", { name: "Pricing" })).toBeInViewport();
+  await page.waitForTimeout(1000);
+  expect(videos).toEqual([]);
+});
+
+test("landing page reads as a plain document without JavaScript", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  const page = await context.newPage();
+  await page.goto("/");
+  await page.getByRole("list", { name: "Pricing" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("list", { name: "Pricing" })).toBeInViewport();
+  await context.close();
 });
 
 test("landing, login, contact and reset pages pass axe @mobile", async ({ page }) => {
