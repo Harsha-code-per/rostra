@@ -7,9 +7,9 @@ from app.models.profile import Profile, UserRole
 from app.models.employee import Employee, EmployeeStatus
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.leave import LeaveType, LeaveRequest, LeaveTypeEnum, LeaveStatus
-from app.models.payroll import SalaryStructure
+from app.models.payroll import SalaryRevision, SalaryStructure
 from app.core.security import get_password_hash
-from app.services.payroll_service import calculate_salary_structure
+from app.core.clock import IST, today_ist
 
 DEFAULT_COMPANY_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 DEFAULT_PASSWORD = "password123"
@@ -234,7 +234,8 @@ async def seed_database(target_engine=None, target_session_factory=None):
                 name="Rostra Demo Co.",
                 slug="rostra",
                 currency="INR",
-                owner_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1",
+                state="KA",
+                registered_address="4th Floor, 100 Feet Road, Indiranagar, Bengaluru 560038",
                 is_active=True,
             )
             session.add(company)
@@ -328,26 +329,22 @@ async def seed_database(target_engine=None, target_session_factory=None):
             sal_res = await session.execute(sal_stmt)
             sal = sal_res.scalar_one_or_none()
             if not sal:
-                calc = calculate_salary_structure(p["wage"])
-                sal = SalaryStructure(
-                    company_id=DEFAULT_COMPANY_ID,
-                    employee_id=emp.id,
-                    effective_from=date(2026, 1, 1),
-                    **calc,
-                )
-                session.add(sal)
+                start = p["joining_date"].replace(day=1)
+                pay = {"company_id": DEFAULT_COMPANY_ID, "employee_id": emp.id, "effective_from": start, "wage": int(p["wage"])}
+                session.add_all([SalaryStructure(**pay), SalaryRevision(**pay)])
 
+        company.owner_id = PERSONAS[0]["user_id"]  # after the profiles exist, or Postgres rejects the reference
         await session.flush()
 
         # 4. Seed Attendance Records
         print("⏰ Seeding Attendance History...")
-        today = date.today()
+        today = today_ist()
         alex_emp_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb3"
         elena_emp_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb4"
         chloe_emp_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb8"
 
         def seed_dt(d: date, hour: int, minute: int) -> datetime:
-            return datetime(d.year, d.month, d.day, hour, minute, 0, tzinfo=timezone.utc)
+            return datetime(d.year, d.month, d.day, hour, minute, tzinfo=IST).astimezone(timezone.utc)
 
         sample_attendances = [
             (alex_emp_id, today - timedelta(days=4), seed_dt(today - timedelta(days=4), 9, 2), seed_dt(today - timedelta(days=4), 17, 35), 8.55, AttendanceStatus.PRESENT, "Sprint kickoff"),

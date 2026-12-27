@@ -14,6 +14,7 @@ from app.schemas.leave import (
 )
 from app.services.leave_service import (
     apply_for_leave,
+    cancel_leave,
     review_leave_request,
     get_leave_balances,
     list_leave_requests,
@@ -42,29 +43,10 @@ async def apply_leave(
         start_date=req.start_date,
         end_date=req.end_date,
         reason=req.reason,
-        total_days=req.total_days,
         attachment_url=str(req.attachment_url) if req.attachment_url else None,
     )
 
-    items = await list_leave_requests(db, company_id=current_user.company_id, leave_id=leave_req.id)
-    return items[0] if items else {
-        "id": leave_req.id,
-        "employee_id": current_user.employee.employee_id,
-        "employee_name": f"{current_user.employee.first_name} {current_user.employee.last_name}",
-        "department": current_user.employee.department,
-        "avatar_url": current_user.employee.avatar_url,
-        "leave_type": req.leave_type.value,
-        "start_date": req.start_date,
-        "end_date": req.end_date,
-        "total_days": leave_req.total_days,
-        "reason": req.reason,
-        "attachment_url": req.attachment_url,
-        "status": leave_req.status.value,
-        "hr_comments": None,
-        "reviewed_by": None,
-        "reviewed_at": None,
-        "created_at": leave_req.created_at,
-    }
+    return (await list_leave_requests(db, company_id=current_user.company_id, leave_id=leave_req.id))[0]
 
 
 @router.get("/me", response_model=LeaveBalanceResponse)
@@ -153,3 +135,10 @@ async def reject_leave(
 
     return (await list_leave_requests(db, company_id=current_user.company_id, leave_id=reviewed.id))[0]
 
+
+@router.patch("/{leave_id}/cancel", response_model=LeaveRequestOut)
+async def cancel_leave_request(
+    leave_id: str, current_user: Profile = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    cancelled = await cancel_leave(db, leave_id, current_user)
+    return (await list_leave_requests(db, company_id=current_user.company_id, leave_id=cancelled.id))[0]

@@ -22,7 +22,7 @@ def role_value(role) -> str:
     return role.value if isinstance(role, UserRole) else str(role)
 
 
-async def get_current_user(
+async def get_signed_in_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> Profile:
@@ -97,6 +97,16 @@ async def get_current_user(
     return user
 
 
+async def get_current_user(user: Profile = Depends(get_signed_in_user)) -> Profile:
+    """Everyone except people still on their one-time password, who may only set a new one."""
+    if user.must_reset_password:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Set your own password first, then sign in again.")
+    return user
+
+
+def may_manage(actor: Profile, subject: Profile) -> bool:
+    """Admins manage everyone; HR manages employees but not itself, other HR staff or admins."""
+    return role_value(actor.role) == "ADMIN" or role_value(subject.role) in MANAGED_ROLES.get(role_value(actor.role), set())
 
 
 def require_roles(allowed_roles: List[str]):

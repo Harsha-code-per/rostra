@@ -1,8 +1,9 @@
 import uuid
-from datetime import datetime, date, timezone
+from datetime import datetime, timezone
 import enum
 from sqlalchemy import Column, String, Date, DateTime, Float, ForeignKey, Enum as SAEnum, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
+from app.core.clock import today_ist
 from app.database import Base
 
 
@@ -19,7 +20,7 @@ class Attendance(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     company_id = Column(String(36), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     employee_id = Column(String(36), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
-    work_date = Column(Date, default=date.today, nullable=False, index=True)
+    work_date = Column(Date, default=today_ist, nullable=False, index=True)
     check_in = Column(DateTime(timezone=True), nullable=True)
     check_out = Column(DateTime(timezone=True), nullable=True)
     total_hours = Column(Float, default=0.0, nullable=False)

@@ -17,6 +17,7 @@ class LeaveStatus(str, enum.Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
 
 
 class LeaveType(Base):
@@ -54,7 +55,7 @@ class LeaveRequest(Base):
     total_days = Column(Integer, default=1, nullable=False)
     reason = Column(Text, nullable=False)
     attachment_url = Column(Text, nullable=True)
-    status = Column(SAEnum(LeaveStatus, native_enum=False), default=LeaveStatus.PENDING, nullable=False, index=True)
+    status = Column(SAEnum(LeaveStatus, native_enum=False, length=20), default=LeaveStatus.PENDING, nullable=False, index=True)
     hr_comments = Column(Text, nullable=True)
     reviewed_by = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)

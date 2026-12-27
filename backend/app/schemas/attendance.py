@@ -4,11 +4,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class CheckInRequest(BaseModel):
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
 
 
 class CheckOutRequest(BaseModel):
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
 
 
 class AttendanceOverrideRequest(BaseModel):
@@ -41,7 +41,7 @@ class TodayStatusOut(BaseModel):
 
 
 class AttendanceSummaryOut(BaseModel):
-    total_working_days: int = 22
+    total_working_days: int = 0
     present_days: int = 0
     half_days: int = 0
     leaves_taken: int = 0

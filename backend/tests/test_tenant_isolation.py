@@ -29,7 +29,6 @@ async def test_multi_tenant_isolation_two_companies(client: AsyncClient, db_sess
         name="Acme Corp Global",
         slug="acme-corp",
         currency="USD",
-        owner_id=admin_b_profile_id,
         is_active=True,
     )
     db_session.add(comp_b)

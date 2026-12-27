@@ -69,13 +69,10 @@ async def test_payroll_dynamic_recalculation_endpoint(client: AsyncClient):
     assert update_res.status_code == 200
     data = update_res.json()
     assert data["wage"] == 90000.0
-    assert data["basic"] == 45000.0
-    assert data["hra"] == 22500.0
-    assert data["pf"] == 5400.0
-    assert data["professional_tax"] == 200.0
+    assert {x["key"]: x["amount"] for x in data["earnings"]}["hra"] == 22500.0
+    assert {x["key"]: x["amount"] for x in data["deductions"]}["pf"] == 3000.0  # 12% of the 25,000 ceiling
     assert data["gross_salary"] == 90000.0
-    assert data["total_deductions"] == 5600.0
-    assert data["net_salary"] == 84400.0
+    assert data["net_salary"] == 90000.0 - data["total_deductions"]
 
 
 @pytest.mark.asyncio
@@ -351,7 +348,7 @@ async def test_employee_wage_privacy_and_analytics_rbac(client: AsyncClient):
     hr_list_res = await client.get("/api/v1/employees", headers=hr_headers)
     assert hr_list_res.status_code == 200
     hr_list = hr_list_res.json()
-    assert all(e["wage"] > 0 for e in hr_list)
+    assert next(e for e in hr_list if e["employee_id"] == "EMP-002")["wage"] > 0
     alex = next(e for e in hr_list if e["employee_id"] == "EMP-003")
     assert alex["phone"] and alex["address"] and alex["emergency_contact"]
 

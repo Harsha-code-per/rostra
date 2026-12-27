@@ -4,20 +4,21 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database import get_db
 from app.core.security import verify_password, get_password_hash, create_access_token
+from app.core.clock import as_utc, today_ist
 from app.core.limiter import limiter
-from app.core.permissions import MANAGED_ROLES, get_current_user, role_value
+from app.core.permissions import MANAGED_ROLES, get_current_user, get_signed_in_user, role_value
 from app.models.profile import Profile, UserRole
 from app.models.employee import Employee
 from app.models.reset_token import PasswordResetToken
-from app.models.payroll import SalaryStructure
-from app.services.payroll_service import calculate_salary_structure
+from app.services.audit_service import record
+from app.services.payroll_service import headcount, set_salary
 from app.services.email_service import email_service
 from app.schemas.auth import (
     LoginRequest,
@@ -65,6 +66,13 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
             detail="This workspace is suspended. Contact your administrator or Rostra support.",
         )
 
+    issued = as_utc(profile.password_changed_at or profile.created_at)
+    if profile.must_reset_password and datetime.now(timezone.utc) - issued > timedelta(days=settings.TEMP_PASSWORD_EXPIRE_DAYS):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This one-time password has expired. Use Forgot password to set your own.",
+        )
+
     role_str = role_value(profile.role)
     access_token = create_access_token(
         subject=profile.id,
@@ -108,7 +116,7 @@ async def login(request: Request, req: LoginRequest, db: AsyncSession = Depends(
 @router.post("/change-password")
 async def change_password(
     req: PasswordChangeRequest,
-    current_user: Profile = Depends(get_current_user),
+    current_user: Profile = Depends(get_signed_in_user),
     db: AsyncSession = Depends(get_db),
 ):
     if not await asyncio.to_thread(verify_password, req.old_password, current_user.password_hash):
@@ -208,10 +216,7 @@ async def register(
     # Plan limit
     company = current_user.company
     if company and company.max_employees is not None:
-        headcount = (
-            await db.execute(select(func.count()).select_from(Employee).where(Employee.company_id == company.id))
-        ).scalar_one()
-        if headcount >= company.max_employees:
+        if await headcount(db, company.id) >= company.max_employees:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail=f"Your plan allows up to {company.max_employees} employees. Contact Rostra to upgrade.",
@@ -261,19 +266,14 @@ async def register(
         department=req.department,
         designation=req.designation,
         avatar_url=req.avatar_url,
+        joining_date=req.joining_date or today_ist(),
     )
     db.add(employee)
     await db.flush()
+    record(db, current_user, "people", f"added them as {target_role_str.lower()}, joining {employee.joining_date:%d %b %Y}", employee)
 
-    # Create default salary structure
-    wage_amount = req.wage or 60000.0
-    salary_calc = calculate_salary_structure(wage_amount)
-    salary = SalaryStructure(
-        company_id=current_user.company_id,
-        employee_id=employee.id,
-        **salary_calc,
-    )
-    db.add(salary)
+    if req.wage:
+        await set_salary(db, current_user, employee, req.wage)
 
     await db.commit()
 
@@ -298,7 +298,7 @@ async def register(
 
 
 @router.get("/me", response_model=UserOut)
-async def get_me(current_user: Profile = Depends(get_current_user)):
+async def get_me(current_user: Profile = Depends(get_signed_in_user)):
     role_str = role_value(current_user.role)
     emp_summary = None
     if current_user.employee:

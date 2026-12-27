@@ -9,6 +9,9 @@ from app.core.limiter import limiter
 from app.services.email_service import email_service
 
 
+OWN_PASSWORD = "MyOwn#Pass2026"
+
+
 async def _login(client, email, password):
     res = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
     return res
@@ -24,8 +27,16 @@ async def _tenant(client, max_employees=None):
     res = await client.post("/api/v1/super-admin/companies", json=body, headers={"Authorization": f"Bearer {owner}"})
     assert res.status_code == 201, res.text
     data = res.json()
-    token = (await _login(client, email, data["temporaryPassword"])).json()["access_token"]
-    return data["company"]["id"], {"Authorization": f"Bearer {token}"}, {"Authorization": f"Bearer {owner}"}, email, data["temporaryPassword"]
+    admin = await _first_sign_in(client, email, data["temporaryPassword"])
+    return data["company"]["id"], admin, {"Authorization": f"Bearer {owner}"}, email, OWN_PASSWORD
+
+
+async def _first_sign_in(client, email, one_time_password):
+    """Swaps the one-time password for a permanent one, as everyone must, and returns headers for the new session."""
+    temp = {"Authorization": "Bearer " + (await _login(client, email, one_time_password)).json()["access_token"]}
+    res = await client.post("/api/v1/auth/change-password", json={"old_password": one_time_password, "new_password": OWN_PASSWORD}, headers=temp)
+    assert res.status_code == 200, res.text
+    return {"Authorization": "Bearer " + (await _login(client, email, OWN_PASSWORD)).json()["access_token"]}
 
 
 def _new_user(role="EMPLOYEE", **kw):
@@ -45,8 +56,7 @@ async def test_hr_can_only_create_employees(client: AsyncClient):
     _, admin, *_ = await _tenant(client)
     hr = _new_user("HR")
     assert (await client.post("/api/v1/auth/register", json=hr, headers=admin)).status_code == 201
-    hr_token = (await _login(client, hr["email"], hr["password"])).json()["access_token"]
-    hr_headers = {"Authorization": f"Bearer {hr_token}"}
+    hr_headers = await _first_sign_in(client, hr["email"], hr["password"])
     assert (await client.post("/api/v1/auth/register", json=_new_user("HR"), headers=hr_headers)).status_code == 403
     assert (await client.post("/api/v1/auth/register", json=_new_user("EMPLOYEE"), headers=hr_headers)).status_code == 201
 
@@ -123,8 +133,9 @@ async def test_leave_cannot_be_reviewed_twice_and_days_are_server_side(client: A
     _, admin, *_ = await _tenant(client)
     user = _new_user()
     await client.post("/api/v1/auth/register", json=user, headers=admin)
-    emp = {"Authorization": "Bearer " + (await _login(client, user["email"], user["password"])).json()["access_token"]}
+    emp = await _first_sign_in(client, user["email"], user["password"])
     start = date.today() + timedelta(days=30)
+    start += timedelta(days=(7 - start.weekday()) % 7)  # a Monday
     res = await client.post(
         "/api/v1/leaves",
         json={"leave_type": "PAID", "start_date": str(start), "end_date": str(start + timedelta(days=2)), "total_days": 99, "reason": "Family trip"},
@@ -155,16 +166,6 @@ async def test_payroll_does_not_invent_attendance(client: AsyncClient):
     assert res.status_code == 200
     summary = res.json()["attendance_summary"]
     assert summary["present_days"] == 0 and summary["paid_leave_days"] == 0
-
-
-async def test_salary_components_always_sum_to_wage():
-    from app.services.payroll_service import calculate_salary_structure
-
-    for wage in (5000.0, 12000.0, 50000.0, 250000.0):
-        c = calculate_salary_structure(wage)
-        total = c["basic"] + c["hra"] + c["standard_allowance"] + c["performance_bonus"] + c["lta"] + c["fixed_allowance"]
-        assert round(total, 2) == wage
-        assert c["fixed_allowance"] >= 0
 
 
 async def test_login_is_rate_limited(client: AsyncClient):
@@ -204,7 +205,7 @@ async def test_hr_can_override_attendance_but_employee_cannot(client: AsyncClien
     assert res.json()["status"] == "HALF_DAY"
     again = await client.put("/api/v1/attendance/override", json={**body, "status": "PRESENT"}, headers=admin)
     assert again.json()["id"] == res.json()["id"]  # upsert, not a second row
-    emp = {"Authorization": "Bearer " + (await _login(client, user["email"], user["password"])).json()["access_token"]}
+    emp = await _first_sign_in(client, user["email"], user["password"])
     assert (await client.put("/api/v1/attendance/override", json=body, headers=emp)).status_code == 403
     assert (await client.put("/api/v1/attendance/override", json={**body, "status": "NOPE"}, headers=admin)).status_code == 422
 

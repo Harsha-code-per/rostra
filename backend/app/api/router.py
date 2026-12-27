@@ -8,6 +8,7 @@ from app.api.analytics import router as analytics_router
 from app.api.notifications import router as notifications_router
 from app.api.super_admin import router as super_admin_router
 from app.api.inquiries import router as inquiries_router
+from app.api.company import router as company_router
 
 api_router = APIRouter()
 
@@ -20,3 +21,4 @@ api_router.include_router(analytics_router)
 api_router.include_router(notifications_router)
 api_router.include_router(super_admin_router)
 api_router.include_router(inquiries_router)
+api_router.include_router(company_router)

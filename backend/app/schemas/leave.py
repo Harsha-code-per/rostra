@@ -8,7 +8,6 @@ class LeaveApplyRequest(BaseModel):
     leave_type: LeaveTypeEnum
     start_date: date
     end_date: date
-    total_days: Optional[int] = None  # deprecated: ignored, computed server-side
     reason: str = Field(min_length=3, max_length=2000)
     attachment_url: Optional[AnyHttpUrl] = None
 
@@ -41,6 +40,7 @@ class LeaveRequestOut(BaseModel):
 class LeaveBalanceItem(BaseModel):
     allocated: int
     used: int
+    pending: int = 0
     remaining: int
 
 

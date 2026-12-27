@@ -1,8 +1,9 @@
 import uuid
-from datetime import datetime, date, timezone
+from datetime import datetime, timezone
 import enum
-from sqlalchemy import Column, String, Date, DateTime, JSON, ForeignKey, Enum as SAEnum, Text, UniqueConstraint, Index
+from sqlalchemy import Boolean, Column, String, Date, DateTime, JSON, ForeignKey, Enum as SAEnum, Text, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
+from app.core.clock import today_ist
 from app.database import Base
 
 
@@ -30,7 +31,10 @@ class Employee(Base):
     department = Column(String(100), nullable=False, index=True)
     designation = Column(String(100), nullable=False)
     manager_id = Column(String(36), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True)
-    joining_date = Column(Date, default=date.today, nullable=False)
+    joining_date = Column(Date, default=today_ist, nullable=False)
+    last_working_day = Column(Date, nullable=True)
+    pf_member = Column(Boolean, default=True, nullable=False)  # PF is optional for new joiners above the wage ceiling
+    pt_exempt = Column(Boolean, default=False, nullable=False)  # e.g. over 65, disability, women up to 25,000 in Maharashtra
     status = Column(SAEnum(EmployeeStatus, native_enum=False), default=EmployeeStatus.ACTIVE, nullable=False, index=True)
     avatar_url = Column(Text, nullable=True)
     address = Column(Text, nullable=True)

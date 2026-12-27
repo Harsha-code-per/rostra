@@ -4,16 +4,20 @@ from typing import Any, Dict, List
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import today_ist
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.employee import Employee, EmployeeStatus
 from app.models.leave import LeaveRequest, LeaveStatus
 from app.models.payroll import SalaryStructure
+from app.services.leave_service import sync_leave_status
 
 PRESENT_STATES = (AttendanceStatus.PRESENT, AttendanceStatus.HALF_DAY)
 
 
 async def get_executive_dashboard(db: AsyncSession, company_id: str) -> Dict[str, Any]:
-    today = date.today()
+    today = today_ist()
+
+    await sync_leave_status(db, company_id)
 
     # Headcount, payroll and on-leave count per department, aggregated in SQL
     dept_rows = (
@@ -25,7 +29,7 @@ async def get_executive_dashboard(db: AsyncSession, company_id: str) -> Dict[str
                 func.sum(case((Employee.status == EmployeeStatus.ON_LEAVE, 1), else_=0)),
             )
             .outerjoin(SalaryStructure, SalaryStructure.employee_id == Employee.id)
-            .where(Employee.company_id == company_id)
+            .where(Employee.company_id == company_id, Employee.status != EmployeeStatus.TERMINATED)
             .group_by(Employee.department)
         )
     ).all()

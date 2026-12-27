@@ -5,13 +5,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.core.permissions import MANAGED_ROLES, get_current_user, role_value
+from app.core.clock import today_ist
+from app.core.permissions import MANAGED_ROLES, get_current_user, may_manage, role_value
 from app.models.profile import Profile
 from app.models.employee import Employee, EmployeeStatus
-from app.services.payroll_service import update_employee_salary
+from app.services.audit_service import record, record_view
+from app.services.calendar_service import assert_months_open
+from app.services.leave_service import sync_leave_status
+from app.services.payroll_service import headcount, set_salary
 from app.schemas.employee import EmployeeOut, EmployeeUpdate
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
+
+SELF_EDITABLE = {"phone", "address", "avatar_url", "emergency_contact"}
+FIELD_NAMES = {"avatar_url": "photo", "pf_member": "provident fund membership", "pt_exempt": "professional tax exemption", "designation": "job title"}
+
+
+async def find_employee(db: AsyncSession, company_id: str, ref: str) -> Employee:
+    """By code (EMP-001) or id, only inside the caller's company."""
+    stmt = (
+        select(Employee)
+        .where(Employee.company_id == company_id, or_(Employee.id == ref, Employee.employee_id == ref))
+        .options(selectinload(Employee.salary_structure), selectinload(Employee.profile))
+    )
+    emp = (await db.execute(stmt)).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Employee {ref} not found in this company")
+    return emp
 
 
 def employee_to_out(emp: Employee, include_private: bool = True) -> EmployeeOut:
@@ -34,6 +54,10 @@ def employee_to_out(emp: Employee, include_private: bool = True) -> EmployeeOut:
         address=emp.address if include_private else None,
         emergency_contact=(emp.emergency_contact or {}) if include_private else {},
         wage=wage_val,
+        tds=(emp.salary_structure.tds if emp.salary_structure else 0.0) if include_private else 0.0,
+        last_working_day=emp.last_working_day if include_private else None,
+        pf_member=emp.pf_member if include_private else None,
+        pt_exempt=emp.pt_exempt if include_private else None,
         created_at=emp.created_at,
         updated_at=emp.updated_at,
     )
@@ -50,21 +74,8 @@ async def get_my_employee_profile(
             detail="Employee profile not found for this user account",
         )
 
-    stmt = (
-        select(Employee)
-        .where(
-            Employee.company_id == current_user.company_id,
-            Employee.id == current_user.employee.id,
-        )
-        .options(selectinload(Employee.salary_structure))
-    )
-    res = await db.execute(stmt)
-    emp = res.scalar_one_or_none()
-    if not emp:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Employee profile not found in current company",
-        )
+    await sync_leave_status(db, current_user.company_id)
+    emp = await find_employee(db, current_user.company_id, current_user.employee.id)
     return employee_to_out(emp, include_private=True)
 
 
@@ -78,6 +89,7 @@ async def list_employees(
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await sync_leave_status(db, current_user.company_id)
     stmt = (
         select(Employee)
         .where(Employee.company_id == current_user.company_id)
@@ -106,6 +118,8 @@ async def list_employees(
     employees = result.scalars().all()
     user_role = str(current_user.role.value if hasattr(current_user.role, "value") else current_user.role)
     is_admin_or_hr = user_role in ["ADMIN", "HR"]
+    if is_admin_or_hr:
+        await record_view(db, current_user, "opened the staff list, which shows everyone's contact details and pay")
 
     return [
         employee_to_out(
@@ -122,25 +136,7 @@ async def get_employee(
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = (
-        select(Employee)
-        .where(
-            Employee.company_id == current_user.company_id,
-            or_(
-                Employee.id == id_or_emp_id,
-                Employee.employee_id == id_or_emp_id,
-            ),
-        )
-        .options(selectinload(Employee.salary_structure))
-    )
-    result = await db.execute(stmt)
-    emp = result.scalar_one_or_none()
-
-    if not emp:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Employee {id_or_emp_id} not found in this company",
-        )
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
 
     user_role = str(current_user.role.value if hasattr(current_user.role, "value") else current_user.role)
     is_admin_or_hr = user_role in ["ADMIN", "HR"]
@@ -148,6 +144,8 @@ async def get_employee(
         current_user.employee and (current_user.employee.id == emp.id or current_user.employee.employee_id == emp.employee_id)
     )
 
+    if can_see_private:
+        await record_view(db, current_user, "opened the full profile", emp)
     return employee_to_out(emp, include_private=can_see_private)
 
 
@@ -158,25 +156,7 @@ async def update_employee(
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = (
-        select(Employee)
-        .where(
-            Employee.company_id == current_user.company_id,
-            or_(
-                Employee.id == id_or_emp_id,
-                Employee.employee_id == id_or_emp_id,
-            ),
-        )
-        .options(selectinload(Employee.salary_structure), selectinload(Employee.profile))
-    )
-    result = await db.execute(stmt)
-    emp = result.scalar_one_or_none()
-
-    if not emp:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Employee {id_or_emp_id} not found in this company",
-        )
+    emp = await find_employee(db, current_user.company_id, id_or_emp_id)
 
     user_role = str(current_user.role.value if hasattr(current_user.role, "value") else current_user.role)
     is_admin_or_hr = user_role in ["ADMIN", "HR"]
@@ -188,49 +168,53 @@ async def update_employee(
             detail="You do not have permission to modify this employee's profile",
         )
 
-    # Terminating locks the person out, so it follows the same rule as creating the account.
-    changes_access = is_admin_or_hr and updates.status not in (None, emp.status) and EmployeeStatus.TERMINATED in (updates.status, emp.status)
-    if changes_access and role_value(emp.profile.role) not in MANAGED_ROLES[user_role]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"{user_role} accounts cannot end or restore this person's access",
-        )
+    changes = updates.model_dump(exclude_unset=True)
+    if not is_admin_or_hr:
+        changes = {k: v for k, v in changes.items() if k in SELF_EDITABLE}
+    changes = {k: v for k, v in changes.items() if v is not None or k == "last_working_day"}
+    wage, tds = changes.pop("wage", None), changes.pop("tds", None)
+    changes = {k: v for k, v in changes.items() if v != getattr(emp, k)}
+    if emp.salary_structure:  # forms send the whole record back; an unchanged figure is not a change
+        wage = None if wage == float(emp.salary_structure.wage) else wage
+        tds = None if tds == float(emp.salary_structure.tds) else tds
 
-    # General allowed updates (both employee self-edit and HR)
-    if updates.phone is not None:
-        emp.phone = updates.phone
-    if updates.address is not None:
-        emp.address = updates.address
-    if updates.avatar_url is not None:
-        emp.avatar_url = updates.avatar_url
-    if updates.emergency_contact is not None:
-        emp.emergency_contact = updates.emergency_contact
+    # Pay, deductions and access follow the same rule as creating the account.
+    ends_or_restores = "status" in changes and EmployeeStatus.TERMINATED in (changes["status"], emp.status)
+    if ends_or_restores and role_value(emp.profile.role) not in MANAGED_ROLES[user_role]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"{user_role} accounts cannot end or restore this person's access")
+    if (wage is not None or tds is not None or changes.keys() & {"pf_member", "pt_exempt", "joining_date"}) and not may_manage(current_user, emp.profile):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an admin can change this person's pay")
 
-    # HR/Admin only updates
-    if is_admin_or_hr:
-        if updates.first_name is not None:
-            emp.first_name = updates.first_name
-        if updates.last_name is not None:
-            emp.last_name = updates.last_name
-        if updates.department is not None:
-            emp.department = updates.department
-        if updates.designation is not None:
-            emp.designation = updates.designation
-        if updates.status is not None:
-            emp.status = updates.status
-        if updates.wage is not None:
-            await update_employee_salary(db, emp.id, current_user.company_id, updates.wage)
+    today = today_ist()
+    if changes.get("status") == EmployeeStatus.ON_LEAVE or (emp.status == EmployeeStatus.ON_LEAVE and changes.get("status") == EmployeeStatus.ACTIVE):
+        del changes["status"]  # follows from approved leave, see sync_leave_status
+    if changes.get("status") == EmployeeStatus.TERMINATED:
+        changes.setdefault("last_working_day", today)
+    elif ends_or_restores:
+        company = current_user.company
+        if company.max_employees is not None and await headcount(db, company.id) >= company.max_employees:
+            raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, f"Your plan allows up to {company.max_employees} employees. Contact Rostra to upgrade.")
+        changes["last_working_day"] = None
+    elif "last_working_day" in changes and emp.status != EmployeeStatus.TERMINATED:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "End their employment to set a last working day")
+    joining = changes.get("joining_date", emp.joining_date)
+    leaving = changes.get("last_working_day", emp.last_working_day)
+    if leaving and not joining <= leaving <= today:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The last working day must be between their joining date and today")
+    for field in ("joining_date", "last_working_day"):
+        if field in changes:
+            moved = [d for d in (getattr(emp, field), changes[field]) if d]
+            await assert_months_open(db, emp.company_id, min(moved), max(moved))
 
+    for field, value in changes.items():
+        setattr(emp, field, value)
+    if changes:
+        words = ", ".join(FIELD_NAMES.get(k, k.replace("_", " ")) for k in changes)
+        record(db, current_user, "people", f"changed {words}", emp)
+    if wage is not None or tds is not None:
+        await set_salary(db, current_user, emp, wage, tds)
     await db.commit()
+
     await db.refresh(emp)
-
-    # Reload with salary_structure
-    stmt_reload = (
-        select(Employee)
-        .where(Employee.id == emp.id, Employee.company_id == current_user.company_id)
-        .options(selectinload(Employee.salary_structure))
-    )
-    emp_reloaded = (await db.execute(stmt_reload)).scalar_one()
-
-    return employee_to_out(emp_reloaded)
-
+    await db.refresh(emp, ["salary_structure"])
+    return employee_to_out(emp)
