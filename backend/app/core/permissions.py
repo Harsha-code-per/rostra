@@ -14,6 +14,10 @@ from app.models.employee import Employee
 security_scheme = HTTPBearer(auto_error=False)
 
 
+# Which accounts each role may create, and later end. SUPER_ADMIN and ADMIN are never reachable through the API.
+MANAGED_ROLES = {"ADMIN": {"HR", "EMPLOYEE"}, "HR": {"EMPLOYEE"}}
+
+
 def role_value(role) -> str:
     return role.value if isinstance(role, UserRole) else str(role)
 
@@ -64,7 +68,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if not user.is_active:
+    if not user.may_sign_in:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account has been deactivated or disabled",

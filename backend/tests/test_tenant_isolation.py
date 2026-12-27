@@ -390,3 +390,34 @@ async def test_transactional_multi_record_onboarding(client: AsyncClient):
     })
     assert dup_email_res.status_code == 400
     assert "already exists" in dup_email_res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_terminated_employee_is_locked_out(client: AsyncClient):
+    async def headers(email: str) -> dict:
+        res = await client.post("/api/v1/auth/login", json={"email": email, "password": "password123"})
+        return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+    admin, hr = await headers("admin@demo.example.com"), await headers("sarah.hr@demo.example.com")
+    leaver = {"email": "leaver@demo.example.com", "password": "password123"}
+    await client.post("/api/v1/auth/register", headers=admin, json={
+        **leaver, "employee_id": "EMP-889", "first_name": "Lee", "last_name": "Ver", "department": "QA", "designation": "Tester",
+    })
+    session = await headers(leaver["email"])
+
+    async def set_status(who: dict, employee_id: str, value: str) -> int:
+        return (await client.put(f"/api/v1/employees/{employee_id}", headers=who, json={"status": value})).status_code
+
+    # HR may end an employee's access: the open session and new sign-ins both stop, and it can be undone.
+    assert await set_status(hr, "EMP-889", "TERMINATED") == 200
+    assert (await client.get("/api/v1/auth/me", headers=session)).status_code == 401
+    assert (await client.post("/api/v1/auth/login", json=leaver)).status_code == 401
+    assert await set_status(hr, "EMP-889", "ACTIVE") == 200
+    assert (await client.get("/api/v1/auth/me", headers=session)).status_code == 200
+
+    # Nobody may lock out someone whose account they could not have created, or themselves.
+    me = {who: (await client.get("/api/v1/employees/me", headers=h)).json()["employee_id"] for who, h in (("admin", admin), ("hr", hr))}
+    assert await set_status(hr, me["admin"], "TERMINATED") == 403
+    assert await set_status(hr, me["hr"], "TERMINATED") == 403
+    assert await set_status(admin, me["admin"], "TERMINATED") == 403
+    assert (await client.get("/api/v1/auth/me", headers=admin)).status_code == 200

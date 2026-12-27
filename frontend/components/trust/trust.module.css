@@ -1,0 +1,69 @@
+/* Shares the landing page's colours, navigation and buttons (landing.module.css). Sizes in px for the same reason. */
+
+.page { background: #f4f5ff; color: var(--ink); }
+.page > nav { position: absolute; color: #fff; }
+.page > nav [aria-current] { text-decoration: underline; text-underline-offset: 5px; }
+
+.page h1,
+.page h2 { font-family: var(--font-heading); font-weight: 600; letter-spacing: -0.03em; text-wrap: balance; }
+
+/* The office building from the film: one building, many separate rooms. */
+.hero {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px);
+  align-items: center;
+  gap: 48px clamp(40px, 6vw, 110px);
+  padding: 116px var(--gutter) 64px;
+  color: #fff;
+  background: linear-gradient(to right, #14142ee6 20%, #14142e73), #14142e url("/film/v1/office-1080.webp") center / cover;
+}
+.hero h1 { font-size: clamp(42px, 5.6vw, 100px); line-height: 0.98; }
+.hero h1 + p { margin-top: 24px; max-width: 27em; font-size: clamp(17px, 1.35vw, 21px); }
+
+.record { padding: clamp(20px, 2.2vw, 32px); border-radius: 20px; background: #fff; color: var(--ink); }
+.record legend { font-weight: 600; margin-bottom: 12px; }
+.record fieldset { display: flex; flex-wrap: wrap; gap: 8px; }
+.record label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 99px;
+  background: #ececfb;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.record label:hover { background: #dedefa; }
+.record label:has(:checked) { background: var(--blue); color: #fff; }
+.record label:has(:focus-visible) { outline: 3px solid var(--sun); outline-offset: 3px; }
+.record input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.record [role="status"] { margin: 18px 0 10px; min-height: 3em; font-size: 17px; text-wrap: pretty; }
+.record dl > div { display: flex; justify-content: space-between; gap: 20px; padding: 9px 0; border-top: 1px solid #10113a1f; font-size: 16px; }
+.record dt { color: #4b4c6e; }
+.record dd { font-weight: 600; text-align: right; }
+.record [data-hidden] dd { padding: 0 10px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 400; }
+
+.answers { padding: clamp(72px, 10vw, 150px) var(--gutter); display: grid; gap: clamp(64px, 8vw, 120px); }
+.answers section { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px clamp(32px, 6vw, 96px); }
+.answers h2 { font-size: clamp(32px, 3.6vw, 56px); line-height: 1.02; }
+.answers section > div { display: grid; gap: 16px; align-content: start; max-width: 34em; font-size: clamp(18px, 1.4vw, 20px); text-wrap: pretty; }
+.answers ul { display: grid; gap: 12px; padding-left: 1.1em; list-style: disc; }
+.answers li::marker { color: var(--blue); }
+
+.end { padding: clamp(72px, 9vw, 130px) var(--gutter) 40px; background: #fff; display: grid; justify-items: start; }
+.end h2 { font-size: clamp(42px, 5.9vw, 104px); line-height: 0.98; }
+.end p { margin: 20px 0 30px; max-width: 32em; text-wrap: pretty; }
+.end small { margin-top: 72px; font-size: 14px; color: #4b4c6e; }
+
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr; align-content: end; background: linear-gradient(#14142eb3, #14142ed9), #14142e url("/film/v1/office-tall.webp") center top / cover; }
+  .record { max-width: 560px; }
+  .answers section { grid-template-columns: 1fr; }
+}
+@media (max-width: 400px) {
+  .record label { padding: 0 13px; font-size: 15px; }
+  .record dl > div { font-size: 15px; gap: 12px; }
+}

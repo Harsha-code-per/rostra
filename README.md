@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-54%20passing-3b3bf2" />
-  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-20%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-60%20passing-3b3bf2" />
+  <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-37%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
 </p>
@@ -60,6 +60,8 @@ flowchart LR
 
 - **Tenant isolation.** Every query is scoped by the caller's company. Isolation is covered by tests that provision two companies and try to cross the boundary.
 - **Roles.** `SUPER_ADMIN`, `ADMIN`, `HR`, `EMPLOYEE`. Role creation is a whitelist: nobody can create or promote themselves into `SUPER_ADMIN` through the API.
+- **Private details stay private.** Colleagues see a directory entry only. Pay, phone, home address and emergency contact are returned to the person, HR and admins.
+- **Leavers are locked out.** Marking someone as terminated ends their open session and blocks sign-in. HR can do this for employees, admins for HR and employees.
 - **Workspace kill switch.** Suspending a company rejects its existing tokens and new sign-ins.
 - **Passwords.** Hashed with bcrypt off the event loop. Reset links use hashed, single-use, expiring tokens. New staff get strong one-time passwords and must change them at first sign-in.
 - **Abuse protection.** Sign-in, forgot-password, reset and the public inquiry form are rate limited.
@@ -68,13 +70,15 @@ flowchart LR
 
 Found a vulnerability? Please report it privately through [GitHub security advisories](https://github.com/Harsha-code-per/rostra/security/advisories/new) rather than a public issue.
 
+The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to customers. Change the page whenever the behaviour changes.
+
 ## Quality
 
 | Check | Result |
 |---|---|
-| Backend | 54 pytest tests (security regressions, tenant isolation, payroll maths, migrations), ruff clean |
+| Backend | 60 pytest tests (security regressions, tenant isolation, payroll maths, migrations), ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
-| End-to-end | 20 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval, suspension lockout, role guards |
+| End-to-end | 37 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
 | CI | GitHub Actions runs all of the above, and applies migrations to a Postgres service container |
 

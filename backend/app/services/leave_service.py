@@ -151,7 +151,7 @@ async def review_leave_request(
         emp = req.employee
 
         # If today falls within leave window, mark employee ON_LEAVE
-        if req.start_date <= today <= req.end_date:
+        if req.start_date <= today <= req.end_date and emp.status != EmployeeStatus.TERMINATED:
             emp.status = EmployeeStatus.ON_LEAVE
 
         # Populate / update attendance records for each weekday in the leave range (one query, not one per day)

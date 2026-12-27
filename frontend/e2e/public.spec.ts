@@ -58,8 +58,19 @@ test("landing page reads as a plain document without JavaScript", async ({ brows
   await context.close();
 });
 
-test("landing, login, contact and reset pages pass axe @mobile", async ({ page }) => {
-  for (const path of ["/", "/login", "/contact", "/forgot-password"]) {
+test("trust page shows what each person may see @mobile", async ({ page }) => {
+  await page.goto("/trust");
+  await expect(page.getByText("Priya Nair, Designer")).toBeVisible();
+  await expect(page.getByText("₹60,000 a month")).toHaveCount(0);
+  await page.getByRole("radio", { name: "HR and admins" }).check();
+  await expect(page.getByText("₹60,000 a month")).toBeVisible();
+  await page.getByRole("radio", { name: "Another company" }).check();
+  await expect(page.getByText("Not shown")).toHaveCount(8);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("landing, trust, login, contact and reset pages pass axe @mobile", async ({ page }) => {
+  for (const path of ["/", "/trust", "/login", "/contact", "/forgot-password"]) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
     await expectNoA11yViolations(page);
