@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Harsha-code-per/rostra/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-136%20passing-3b3bf2" />
+  <img alt="Backend tests" src="https://img.shields.io/badge/backend%20tests-137%20passing-3b3bf2" />
   <img alt="E2E tests" src="https://img.shields.io/badge/e2e%20%2B%20axe-47%20passing-3b3bf2" />
   <img alt="Accessibility" src="https://img.shields.io/badge/WCAG-2.2%20AA%20checked-10113a" />
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-ff6b3d" />
@@ -95,7 +95,7 @@ The public [`/trust`](frontend/app/trust/page.tsx) page makes these promises to 
 
 | Check | Result |
 |---|---|
-| Backend | 136 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
+| Backend | 137 pytest tests (security regressions, AI assistant and connected apps, tenant isolation, payroll rules, month close, leave, change log, migrations), run in CI on a Postgres database built by the migrations, ruff clean |
 | Frontend | ESLint, TypeScript strict and production build all clean |
 | End-to-end | 47 Playwright tests against the real API on desktop and mobile: onboarding, forced password reset, check-in, leave approval and cancellation, closing a payroll month, suspension lockout, role guards |
 | Accessibility | axe-core (WCAG 2.2 A and AA) runs on every public and signed-in page and fails the build on any violation |
@@ -171,7 +171,7 @@ All routes live under `/api/v1`. Every route except sign-in, password reset and 
 | Company | `GET/PUT /company/settings`, `GET/POST /company/holidays`, `DELETE /company/holidays/{day}`, `GET /activity`, `GET /activity/me` |
 | Analytics | `GET /analytics/dashboard` |
 | Platform | `GET/POST /super-admin/companies`, `PATCH /super-admin/companies/{id}`, `PATCH .../{id}/status`, `DELETE .../{id}/admin-two-step`, `GET /super-admin/activity`, `GET /super-admin/inquiries` |
-| Public | `POST /inquiries`, `GET /health` |
+| Public | `POST /inquiries`, `GET /health`, `/health/database` |
 
 ## Payroll rules
 

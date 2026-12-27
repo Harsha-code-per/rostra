@@ -36,7 +36,7 @@ New **Web Service**, Docker, root directory `backend`. Environment variables:
 | `API_DOCS_ENABLED` | `true` exposes interactive docs at `/docs` in production. Off by default because it publishes every endpoint. |
 | `INQUIRY_NOTIFY_TO` | Address that is emailed when someone requests a workspace on the website. |
 
-Health check path: `/health` (returns 503 if the database is unreachable). API docs are disabled in production.
+Health check path: `/health`. It does not touch the database on purpose: Render calls it every few seconds, and a query each time would keep Neon awake and use up its free compute hours before the month ends. To test the database, open `/health/database` by hand (503 if it is unreachable); never point a monitor at it. API docs are disabled in production.
 
 **Keeping it awake:** point a free monitor (UptimeRobot, 5-minute interval) at `/health`. The web app also retries once when the API is waking up.
 
@@ -75,4 +75,5 @@ The console then answers only there, customer pages only on the website, and eac
 
 - Turn on two-step sign-in for the platform owner right after the first sign-in (bottom of the console). If the platform owner loses both the phone and the recovery codes, clear it in the database: `UPDATE profiles SET totp_enabled = false, totp_secret = NULL, recovery_codes = NULL WHERE role = 'SUPER_ADMIN'`.
 - Create customer workspaces from `/platform-admin` (sign in as the platform owner). Suspending a workspace locks everyone in it out immediately.
+- If Neon's free compute hours run out, the database stops until the next billing month and the API cannot start. Move to a paid Neon plan to resume at once. While there is only test data, you can instead create a new Neon project (each has its own allowance), put its connection string in `DATABASE_URL` on Render and redeploy: the tables are created on start, and `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` have to be set for the first sign-in.
 - Rate limits are per process (in memory). If you run more than one API instance, move them to Redis.

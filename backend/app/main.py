@@ -84,12 +84,19 @@ async def root():
 
 @app.get("/health", tags=["Health"])
 async def health_check():
+    """Hosts call this every few seconds. It must not touch the database, which could then never go to sleep."""
+    return {"status": "healthy", "environment": settings.ENVIRONMENT}
+
+
+@app.get("/health/database", tags=["Health"])
+async def database_check():
+    """For people looking into a problem, not for monitors."""
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception:
         return JSONResponse(status_code=503, content={"status": "unhealthy", "database": "unreachable"})
-    return {"status": "healthy", "database": "connected", "environment": settings.ENVIRONMENT}
+    return {"status": "healthy", "database": "connected"}
 
 
 if __name__ == "__main__":
